@@ -58,3 +58,5 @@
 - [ ] 13.20
 - [ ] 13.40
 - [ ] 13.42
+- [ ] 14.00
+- [x] 14.23 ✅ (tested — rebuilt against a 14.23-aware ps5-payload SDK)
