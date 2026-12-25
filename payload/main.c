@@ -60,6 +60,8 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
+#include <ps5/kernel.h>
+
 #define DPI_PORT   12800
 #define BEACON_PORT 12801
 #define BEACON_MSG  "PKGSENDER v1"
@@ -202,6 +204,108 @@ typedef struct playgo_info {
 	long unknown[810];
 } playgo_info_t;
 
+/* ── Firmware + install identity (PS5 firmware 10/14+) ────────────────
+ * On newer firmware AppInstUtil init/install must run under the SYSTEM
+ * authid; running under the default ShellCore authid leaves Sony's installer
+ * half-wedged (reject + watchdog kill). Switch the process once on FW 10+.
+ * 14.xx also needs a receiver built with the current ps5-payload-sdk (the
+ * old CRT dies silently on 14.10). */
+#define AUTHID_SYSTEM 0x4801000000000013ULL
+static volatile int g_fw_major = 0;
+static volatile uint32_t g_fw_code = 0;
+static volatile uint64_t g_auth_before = 0;
+static volatile uint64_t g_auth_after = 0;
+static volatile int g_auth_switch = 0; /* 0 not needed, 1 ok, -1 failed */
+static char g_fw_text[96] = "";
+
+static int
+detect_firmware_major(void)
+{
+	char buf[256];
+	size_t sz = sizeof(buf);
+	const char *p;
+	char *end = NULL;
+	uint32_t code;
+
+	g_fw_code = (uint32_t)kernel_get_fw_version();
+	if (sysctlbyname("kern.version", buf, &sz, NULL, 0) == 0) {
+		buf[sizeof(buf) - 1] = '\0';
+		snprintf(g_fw_text, sizeof(g_fw_text), "%s", buf);
+		p = strstr(buf, "releases/");
+		if (p) {
+			int v = 0;
+			p += 9;
+			while (*p >= '0' && *p <= '9') {
+				v = v * 10 + (*p - '0');
+				p++;
+			}
+			if (v > 0 && v < 100)
+				return v;
+		}
+		/* Fallback: NN.NN token after the FreeBSD OS version. */
+		p = strstr(buf, "FreeBSD ");
+		if (p) {
+			p = strchr(p + 8, ' ');
+			if (p)
+				p++;
+		}
+		if (!p)
+			p = buf;
+		while (*p && *p != '\n') {
+			if (*p >= '0' && *p <= '9') {
+				long maj = strtol(p, &end, 10);
+				if (end && end[0] == '.' && end[1] >= '0' &&
+				    end[1] <= '9' && end[2] >= '0' &&
+				    end[2] <= '9' && maj > 0 && maj < 100)
+					return (int)maj;
+				if (end == p)
+					break;
+				p = end;
+				continue;
+			}
+			p++;
+		}
+	}
+	/* BCD-style code from the SDK: 0x14000000 -> 14.00, 0x13600000 -> 13.60 */
+	code = g_fw_code;
+	if (code) {
+		unsigned hi = (code >> 24) & 0xff;
+		int major = (int)(((hi >> 4) & 0xf) * 10 + (hi & 0xf));
+		if (major > 0 && major < 100)
+			return major;
+	}
+	return 0;
+}
+
+static void
+prepare_installer_identity(void)
+{
+	pid_t pid = getpid();
+	uint64_t cur;
+
+	g_fw_major = detect_firmware_major();
+	if (g_fw_major < 10)
+		return;
+	cur = kernel_get_ucred_authid(pid);
+	g_auth_before = cur;
+	g_auth_after = cur;
+	if (cur == AUTHID_SYSTEM) {
+		g_auth_switch = 1;
+		return;
+	}
+	if (cur == 0) {
+		g_auth_switch = -1;
+		return;
+	}
+	if (kernel_set_ucred_authid(pid, AUTHID_SYSTEM) == 0) {
+		uint64_t now = kernel_get_ucred_authid(pid);
+		g_auth_after = now;
+		g_auth_switch = (now == AUTHID_SYSTEM) ? 1 : -1;
+	} else {
+		g_auth_switch = -1;
+	}
+}
+
 /* AppInstUtil is resolved at runtime (dlopen), NOT linked: linking it
  * kills the payload at load time on some setups (proven on 6.02). */
 typedef int (*init_fn)(void);
@@ -210,6 +314,8 @@ typedef int (*install_fn)(const pkg_metadata_t *, pkg_info_t *,
 
 static pthread_mutex_t g_inst_lock = PTHREAD_MUTEX_INITIALIZER;
 static int g_inst_ready = 0;
+static volatile int g_init_rc = -999;
+static volatile int g_last_install_rc = -999;
 static void *g_ipmilib;
 static void *g_applib;
 static init_fn p_init;
@@ -223,6 +329,7 @@ installer_init(void)
 
 	pthread_mutex_lock(&g_inst_lock);
 	if (g_inst_ready) {
+		g_init_rc = 0;
 		pthread_mutex_unlock(&g_inst_lock);
 		return 0;
 	}
@@ -263,6 +370,7 @@ installer_init(void)
 		}
 	}
 	rc = p_init();
+	g_init_rc = rc;
 	if (rc == 0)
 		g_inst_ready = 1;
 	else
@@ -280,7 +388,7 @@ installer_init(void)
 #ifndef TEST_ONLY
 #define LAUNCHER_TID "PKGS12800"
 /* bump on every behavior change; the page shows receiver vs page tags */
-#define RECEIVER_BUILD "20260921-03"
+#define RECEIVER_BUILD "20261226-01"
 
 __asm__(
 ".section .rodata\n"
@@ -388,7 +496,9 @@ launcher_install_if_needed(void)
 		notify_user("Loopayeh: launcher staged, registration N/A");
 		return;
 	}
+	pthread_mutex_lock(&g_inst_lock);
 	rc = p_titledir(LAUNCHER_TID, "/user/app/", NULL);
+	pthread_mutex_unlock(&g_inst_lock);
 	if (rc == 0)
 		notify_user("Loopayeh: home launcher installed");
 	else {
@@ -397,10 +507,27 @@ launcher_install_if_needed(void)
 		notify_user(toast);
 	}
 }
+
+static void *
+launcher_worker(void *arg)
+{
+	(void)arg;
+	launcher_install_if_needed();
+	return NULL;
+}
+
+static void
+launcher_start(void)
+{
+	pthread_t tid;
+
+	if (pthread_create(&tid, NULL, launcher_worker, NULL) == 0)
+		pthread_detach(tid);
+}
 #endif /* TEST_ONLY */
 #ifdef TEST_ONLY
 /* TEST_ONLY has no launcher block above, but still reports a build tag */
-#define RECEIVER_BUILD "20260920-12-TEST"
+#define RECEIVER_BUILD "20261226-01-TEST"
 #endif
 
 /* install runs on a detached worker so a slow/hanging SCE call can
@@ -556,6 +683,7 @@ installer_install(const char *path, const char *want_name,
 	pthread_mutex_lock(&g_inst_lock);
 	rc = p_install(&meta, &info, &playgo);
 	pthread_mutex_unlock(&g_inst_lock);
+	g_last_install_rc = rc;
 	return rc;
 }
 
@@ -1210,7 +1338,7 @@ static const char UI_HTML[] =
 "fetch('/api/version').then(function(r){return r.text();}).then(function(t){"
 "if(t.charAt(0)!=='{'){verd.textContent='page '+PAGE_BUILD+' • receiver: unknown (old payload? resend ELF)';return;}"
 "var j=JSON.parse(t);"
-"verd.textContent='page '+PAGE_BUILD+' • receiver '+j.build+((j.build===PAGE_BUILD)?'':' • MISMATCH — resend the newest ELF');"
+"verd.textContent='page '+PAGE_BUILD+' • receiver '+j.build+((j.build===PAGE_BUILD)?'':' • MISMATCH — resend the newest ELF')+((j.fw>0)?' • fw '+j.fw:'')+((j.auth_switched<0)?' • auth FAIL':'');"
 "}).catch(function(){verd.textContent='page '+PAGE_BUILD+' • receiver: unreachable';});"
 "var pcEl=document.getElementById('pc');"
 "var pcstat=document.getElementById('pcstat');"
@@ -2169,7 +2297,21 @@ handle_client(int fd)
 		send_json(fd, "{\"ok\":true,\"cancelled\":true}");
 	} else if (!strcmp(method, "GET") &&
 	           !strncmp(path, "/api/version", 12)) {
-		send_json(fd, "{\"build\":\"" RECEIVER_BUILD "\"}");
+		char out[640], fwesc[192];
+		json_escape(g_fw_text, fwesc, sizeof(fwesc));
+		snprintf(out, sizeof(out),
+		    "{\"build\":\"" RECEIVER_BUILD "\",\"fw\":%d,"
+		    "\"fw_code\":\"0x%08X\",\"kern\":\"%s\","
+		    "\"auth_before\":\"0x%016llX\","
+		    "\"auth_after\":\"0x%016llX\","
+		    "\"auth_switched\":%d,\"init_rc\":%d,"
+		    "\"installer_ready\":%d,\"last_install_rc\":%d}",
+		    (int)g_fw_major, (unsigned)g_fw_code, fwesc,
+		    (unsigned long long)g_auth_before,
+		    (unsigned long long)g_auth_after,
+		    (int)g_auth_switch, (int)g_init_rc,
+		    (int)g_inst_ready, (int)g_last_install_rc);
+		send_json(fd, out);
 	} else if (!strcmp(method, "GET") &&
 	           !strncmp(path, "/api/dbg", 8)) {
 		char out[320], esc[256];
@@ -2790,6 +2932,7 @@ main(void)
 	struct sockaddr_in sa;
 
 	syscall(SYS_thr_set_name, -1, RECEIVER_NAME);
+	prepare_installer_identity();
 
 	/* replace any previous instance: re-inject needs no reboot */
 	for (;;) {
@@ -2847,7 +2990,7 @@ main(void)
 	pc_listen_start();
 
 #ifndef TEST_ONLY
-	launcher_install_if_needed();
+	launcher_start();
 #endif
 
 	for (;;) {

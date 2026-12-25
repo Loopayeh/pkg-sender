@@ -58,3 +58,10 @@
 - [ ] 13.20
 - [ ] 13.40
 - [ ] 13.42
+- [ ] 14.00 (ElNino + 14.xx no-TF kstuff)
+- [ ] 14.10 (ElNino + 14.xx no-TF kstuff)
+- [ ] 14.20 (ElNino + 14.xx no-TF kstuff)
+- [ ] 14.22 (ElNino + 14.22/14.23 kstuff)
+- [ ] 14.23 (ElNino + 14.23 kstuff)
+- [ ] 14.40 (ElNino + 14.xx kstuff)
+- [ ] 14.42 (ElNino + 14.xx kstuff)
