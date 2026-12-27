@@ -31,6 +31,7 @@ public sealed class GameItem : ReactiveObject
     public string FamilyKey { get; init; } = "";
     public string Role { get; init; } = "Game"; // Game | Patch | DLC | Image
     public bool IsImage => Role == "Image";
+    public bool IsPatch => Role == "Patch";
     public int FamilyCount { get; set; }
     public bool HasFamily { get; set; }
     public string FamilyTip { get; set; } = "";
@@ -143,7 +144,7 @@ public sealed class LibraryViewModel : ReactiveObject
     private bool _isSending;
     public bool IsSending { get => _isSending; set => this.RaiseAndSetIfChanged(ref _isSending, value); }
 
-    private string _gamesLabel = "Library";
+    private string _gamesLabel = "No games yet — press Scan drives… (or + Add folder), pick games, then Send PKG.";
     public string GamesLabel { get => _gamesLabel; set => this.RaiseAndSetIfChanged(ref _gamesLabel, value); }
 
     private string _queueLabel = "Queue is empty";

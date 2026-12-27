@@ -91,6 +91,7 @@ public partial class LibraryView : UserControl
     private readonly Avalonia.Threading.DispatcherTimer _liveTimer = new();
     private bool _liveBusy;
     private bool _detecting;
+    private bool _sendingReceiver;
     // Search debounce: typing restarts this; only the last term filters.
     private readonly Avalonia.Threading.DispatcherTimer _searchTimer = new();
     private const int SearchDebounceMs = 1500;
@@ -182,10 +183,15 @@ public partial class LibraryView : UserControl
             if (owner != null)
                 await new GuideWindow().ShowDialog(owner);
         };
-        this.FindControl<Button>("BtnRedetect").Click += async (_, _) => await AutoDetectAsync();
+        this.FindControl<Button>("BtnSendElf").Click += async (_, _) => await SendReceiverAsync();
         _liveTimer.Interval = TimeSpan.FromSeconds(5);
         _liveTimer.Tick += async (_, _) => await LiveProbeAsync();
         _liveTimer.Start();
+        // Console-web installs (catalog page) pull /pkg/{id} without Send PKG:
+        // poll them every second so progress + speed show in Send queue too.
+        _consoleTimer.Interval = TimeSpan.FromMilliseconds(1000);
+        _consoleTimer.Tick += (_, _) => ConsoleRowsTick();
+        _consoleTimer.Start();
         // Search debounce: big archives freeze on per-keystroke filtering.
         // Typing restarts the timer; the filter runs once, off the UI thread.
         _searchTimer.Interval = TimeSpan.FromMilliseconds(SearchDebounceMs);
@@ -211,7 +217,6 @@ public partial class LibraryView : UserControl
             _ = AutoDetectAsync();
         }
         this.FindControl<Button>("BtnAddDrive").Click += async (_, _) => await AddDriveAsync();
-        this.FindControl<Button>("BtnTest").Click += async (_, _) => await TestConnectionAsync();
         this.FindControl<Button>("BtnScan").Click += async (_, _) => await ScanFoldersAsync();
         this.FindControl<Button>("BtnSend").Click += (_, _) => EnqueuePkgs();
         this.FindControl<Button>("BtnCopy").Click += async (_, _) => await CopyImagesAsync();
@@ -239,7 +244,7 @@ public partial class LibraryView : UserControl
                     {
                         _m.Queue.RemoveAt(i);
                     }
-                    else if (!_activeIds.ContainsKey(qi) && !_runQueue.Contains(qi))
+                    else if (!_activeIds.ContainsKey(qi) && !_runQueue.Contains(qi) && !_consoleRowIds.ContainsKey(qi))
                     {
                         _m.Queue.RemoveAt(i); // orphaned row, no worker owns it
                     }
@@ -423,7 +428,7 @@ public partial class LibraryView : UserControl
                 var (savedOk, _) = await LoopDPI.Core.NetDiscovery.ProbeAsync(saved);
                 if (savedOk)
                 {
-                    Post(() => _m.Status = $"Console at {saved}.");
+                    Post(() => _m.Status = $"Connected to {saved} — pick games and press Send PKG.");
                     return;
                 }
             }
@@ -435,14 +440,14 @@ public partial class LibraryView : UserControl
             var verified = found.Where(c => c.Source is "beacon" or "sweep").ToList();
             if (verified.Any(c => c.Ip == saved))
             {
-                Post(() => _m.Status = $"Console at {saved}.");
+                Post(() => _m.Status = $"Connected to {saved} — pick games and press Send PKG.");
                 return;
             }
             if (verified.Count == 0)
             {
                 Post(() => _m.Status = string.IsNullOrEmpty(saved)
-                    ? "No console on the LAN — run pkg-receiver on the console (see Guide)."
-                    : $"No receiver at {saved} — is pkg-receiver running? (see Guide).");
+                    ? "No console on the LAN — press Send receiver to find it and start the receiver."
+                    : $"No receiver at {saved} — press Send receiver to find the console and start it.");
                 return;
             }
             var pick = verified[0];
@@ -454,7 +459,7 @@ public partial class LibraryView : UserControl
             if (dlg.Switch)
             {
                 ApplyConsole(pick);
-                _m.Status = $"Switched to console at {pick.Ip}.";
+                _m.Status = $"Connected to {pick.Ip} — pick games and press Send PKG.";
             }
             else
             {
@@ -482,7 +487,20 @@ public partial class LibraryView : UserControl
         _ = LiveProbeAsync();
     }
 
-    /// <summary>Live receiver dot: green connected, red no receiver, gray no network.</summary>
+    /// <summary>One primary action at a time: blue "Send receiver" while disconnected, quiet once connected.</summary>
+    private void StyleReceiverButton(bool connected)
+    {
+        var b = this.FindControl<Button>("BtnSendElf");
+        if (b == null)
+            return;
+        bool ghost = b.Classes.Contains("ghost");
+        if (connected && !ghost)
+            b.Classes.Add("ghost");
+        else if (!connected && ghost)
+            b.Classes.Remove("ghost");
+    }
+
+    /// <summary>Live status dot: green connected, red not connected, gray no network.</summary>
     private async Task LiveProbeAsync()
     {
         if (_liveBusy || _detecting)
@@ -495,13 +513,22 @@ public partial class LibraryView : UserControl
             Post(() =>
             {
                 _m.TestResult = "○ No network";
-                dot.Foreground = new SolidColorBrush(Color.Parse("#8B93A5"));
+                dot.Foreground = new SolidColorBrush(Color.Parse("#A1A1AA"));
+                StyleReceiverButton(false);
             });
             return;
         }
         string ps = (_m.PsIp ?? "").Trim();
         if (string.IsNullOrEmpty(ps))
+        {
+            Post(() =>
+            {
+                _m.TestResult = "● Not connected";
+                dot.Foreground = new SolidColorBrush(Color.Parse("#F87171"));
+                StyleReceiverButton(false);
+            });
             return;
+        }
         _liveBusy = true;
         try
         {
@@ -517,18 +544,21 @@ public partial class LibraryView : UserControl
             {
                 if (!apiOk && ps4mode == "offline")
                 {
-                    _m.TestResult = "● No receiver";
-                    dot.Foreground = new SolidColorBrush(Color.Parse("#E06C5B"));
+                    _m.TestResult = "● Not connected";
+                    dot.Foreground = new SolidColorBrush(Color.Parse("#F87171"));
+                    StyleReceiverButton(false);
                 }
                 else if (!apiOk)
                 {
                     _m.TestResult = $"● Connected (PS4 {ps4mode})";
-                    dot.Foreground = new SolidColorBrush(Color.Parse("#6FCF7B"));
+                    dot.Foreground = new SolidColorBrush(Color.Parse("#4FD1A1"));
+                    StyleReceiverButton(true);
                 }
                 else
                 {
                     _m.TestResult = busy == true ? "● Connected (busy)" : "● Connected";
-                    dot.Foreground = new SolidColorBrush(Color.Parse("#6FCF7B"));
+                    dot.Foreground = new SolidColorBrush(Color.Parse("#4FD1A1"));
+                    StyleReceiverButton(true);
                 }
             });
         }
@@ -603,6 +633,18 @@ public partial class LibraryView : UserControl
     /// </summary>
     private void RemoveRow(QueueItem row)
     {
+        // Web/console-initiated pull: revoke the URL so the console stops.
+        if (_consoleRowIds.TryGetValue(row, out var consoleId))
+        {
+            _server?.Revoke(consoleId);
+            Post(() =>
+            {
+                _m.Queue.Remove(row);
+                UpdateQueueLabel();
+                _m.Status = "Stopped serving the console web download.";
+            });
+            return;
+        }
         // Copy rows live on the receiver: only /api/pull/cancel actually
         // stops the bytes. Dropping the row alone left the console
         // downloading with nobody watching. (Cancel also unpauses.)
@@ -1044,7 +1086,7 @@ public partial class LibraryView : UserControl
             FamilyKey = FamilyKeyOf(info, path),
             Role = role,
             CardRadius = new CornerRadius(2),
-            ImageRadius = new CornerRadius((info.Platform ?? "").StartsWith("PS5") ? 16 : 2),
+            ImageRadius = new CornerRadius((info.Platform ?? "").StartsWith("PS5") ? 13 : 9),
         };
     }
 
@@ -1140,7 +1182,7 @@ public partial class LibraryView : UserControl
                         FamilyKey = FamilyKeyOf(g.Info, g.Path),
                         Role = role,
                         CardRadius = new CornerRadius(2),
-                        ImageRadius = new CornerRadius((g.Info.Platform ?? "").StartsWith("PS5") ? 16 : 2),
+                        ImageRadius = new CornerRadius((g.Info.Platform ?? "").StartsWith("PS5") ? 13 : 9),
                     });
                 }
                 LinkFamilies();
@@ -1152,36 +1194,114 @@ public partial class LibraryView : UserControl
                     : $"{_all.Count} games in library.";
     }
 
-    private async Task TestConnectionAsync()
+    /// <summary>
+    /// One-click receiver deploy. Uses the console IP when it answers; when the
+    /// box is empty or the IP has no loader, sweeps the LAN for a host with
+    /// Payload Manager (:8084), elfldr (:9021) or a live receiver (:12800),
+    /// switches to that IP, and sends the app's built-in pkg-receiver.elf.
+    /// </summary>
+    private async Task SendReceiverAsync()
     {
-        if (_m.IsBusy)
+        if (_sendingReceiver)
             return;
-        _m.IsBusy = true;
-        Post(() =>
+        byte[]? elf = ReceiverDeployer.LoadElf();
+        if (elf == null)
         {
-            _m.Status = $"Testing {_m.PsIp}:12800…";
-            _m.TestResult = "Testing…";
-            this.FindControl<TextBlock>("TestResultText").Foreground = new SolidColorBrush(Color.Parse("#8B93A5"));
-        });
+            _m.Status = "pkg-receiver.elf is missing from this build — reinstall PKG Sender.";
+            return;
+        }
+        _sendingReceiver = true;
+        var btn = this.FindControl<Button>("BtnSendElf");
+        var dot = this.FindControl<TextBlock>("TestResultText");
+        void ShowDot(bool ok)
+        {
+            _m.TestResult = ok ? "● Connected" : "● Not connected";
+            dot.Foreground = new SolidColorBrush(Color.Parse(ok ? "#4FD1A1" : "#F87171"));
+            StyleReceiverButton(ok);
+        }
+        Post(() => { if (btn != null) btn.IsEnabled = false; });
         try
         {
-            string ps4mode = await Ps4Installer.DetectAsync(_m.PsIp);
-            bool online = ps4mode != "offline" || await ConsoleClient.IsOnlineAsync(_m.PsIp);
-            string where = ps4mode != "offline" ? $"PS4 {ps4mode}" : "pkg-receiver";
-            Post(() =>
+            string ip = (_m.PsIp ?? "").Trim();
+            ReceiverDeployResult? res = null;
+            string triedIp = "";
+            if (ip.Length > 0)
             {
-                _m.Status = online
-                    ? $"Connected — {where} is online at {_m.PsIp}."
-                    : $"No connection — nothing answers at {_m.PsIp}:12800/9090. Is pkg-receiver or GoldHEN Payload Server running?";
-                _m.TestResult = online ? "● Connected" : "● No connection";
-                this.FindControl<TextBlock>("TestResultText").Foreground = online
-                    ? new SolidColorBrush(Color.Parse("#6FCF7B"))
-                    : new SolidColorBrush(Color.Parse("#E06C5B"));
-            });
+                triedIp = ip;
+                Post(() => _m.Status = $"Sending receiver to {ip}…");
+                res = await ReceiverDeployer.SendAsync(ip, elf, s => Post(() => _m.Status = s));
+                if (res.Ok)
+                {
+                    Post(() => { _m.Status = res.Message + " Pick games and press Send PKG."; ShowDot(true); });
+                    await LiveProbeAsync();
+                    return;
+                }
+            }
+
+            // No IP, a stale IP, or no loader there: find the console ourselves.
+            _nets = NetDiscovery.GetLanNetworks();
+            if (_nets.Count == 0)
+            {
+                Post(() => { _m.Status = "No network adapter — check cable/Wi-Fi."; ShowDot(false); });
+                return;
+            }
+            Post(() => _m.Status = triedIp.Length > 0
+                ? $"No answer at {triedIp} — looking for the console on the LAN…"
+                : "Looking for a console with Payload Manager or elfldr on the LAN…");
+            // Do not hide the tried IP from the scan: if it is the only loader
+            // host, the real send error from above is the useful message.
+            var candidates = await ReceiverDeployer.DiscoverConsolesAsync(_nets, s => Post(() => _m.Status = s));
+            if (candidates.Count == 0)
+            {
+                Post(() =>
+                {
+                    _m.Status = triedIp.Length > 0
+                        ? $"No console found — {triedIp} didn't answer, and the LAN scan found no Payload Manager (:8084), elfldr (:9021) or receiver (:12800)."
+                        : "No console found on the LAN — no Payload Manager (:8084), elfldr (:9021) or receiver (:12800) answered.";
+                    ShowDot(false);
+                });
+                return;
+            }
+
+            bool sent = false;
+            foreach (var cand in candidates)
+            {
+                string candIp = cand.Ip;
+                if (triedIp.Length > 0 && string.Equals(candIp, triedIp, StringComparison.OrdinalIgnoreCase))
+                    continue; // already tried at the top with this IP
+                Post(() =>
+                {
+                    ApplyConsole(new ConsoleFound(candIp, null, "loader-sweep"));
+                    _m.Status = $"Found console at {candIp} — sending receiver…";
+                });
+                res = await ReceiverDeployer.SendAsync(candIp, elf, s => Post(() => _m.Status = s));
+                if (res.Ok)
+                {
+                    sent = true;
+                    break;
+                }
+            }
+            if (!sent)
+            {
+                Post(() =>
+                {
+                    _m.Status = res?.Message ?? "The LAN scan only found the console at the IP that just failed — check Payload Manager / elfldr on the console and retry.";
+                    ShowDot(false);
+                });
+                return;
+            }
+            ReceiverDeployResult final = res!;
+            Post(() => { _m.Status = final.Message + " Pick games and press Send PKG."; ShowDot(true); });
+            await LiveProbeAsync();
+        }
+        catch (Exception ex)
+        {
+            Post(() => _m.Status = "Send receiver failed: " + ex.Message);
         }
         finally
         {
-            Post(() => _m.IsBusy = false);
+            _sendingReceiver = false;
+            Post(() => { if (btn != null) btn.IsEnabled = true; });
         }
     }
 
@@ -1429,6 +1549,12 @@ public partial class LibraryView : UserControl
 
     private void UpdateGamesLabel()
     {
+        if (_all.Count == 0)
+        {
+            // Empty library: spell out the next steps instead of "0 games in 0 families".
+            _m.GamesLabel = "No games yet — press Scan drives… (or + Add folder), pick games, then Send PKG.";
+            return;
+        }
         // Counts come from the last background compute (cached) — no more
         // full passes over a huge _all on the UI thread per keystroke.
         var (ps5, ps4, fams) = _countCache;
@@ -1782,6 +1908,7 @@ public partial class LibraryView : UserControl
         _server.FileRequested += id =>
         {
             _lastServe = DateTime.UtcNow;
+            Post(() => OnConsolePkgRequest(id));
             Post(UpdateShareLabel);
             try
             {
@@ -1808,6 +1935,17 @@ public partial class LibraryView : UserControl
 
     private bool _shared;
     private DateTime _lastServe = DateTime.MinValue;
+
+    // Console-web installs/downloads: the catalog page on the PS5 pulls
+    // /pkg/{id} directly from this PC (no Send PKG push). Track each active
+    // id with an auto-created queue row so progress, speed and ETA show up
+    // in the Send queue and the bottom status bar, exactly like Send PKG.
+    private readonly Dictionary<string, QueueItem> _consoleRows = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<QueueItem, string> _consoleRowIds = new();
+    private readonly Dictionary<QueueItem, (DateTime T, long Bytes)> _consoleSpeed = new();
+    private readonly Dictionary<QueueItem, int> _consoleIdle = new();
+    private readonly Dictionary<string, DateTime> _consoleLastReq = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Avalonia.Threading.DispatcherTimer _consoleTimer = new();
 
     /// <summary>
     /// Share button states: idle ghost ("Share to console"), sending
@@ -2549,6 +2687,189 @@ public partial class LibraryView : UserControl
                 eta = totalServed > 0 ? "stalled…" : "calculating…";
         }
         Post(() => { _m.EtaText = eta; _m.SpeedText = speed; });
+    }
+
+    /// <summary>Called on the UI thread when the console starts pulling a
+    /// package from our server without a Send PKG row (web catalog install).</summary>
+    private void OnConsolePkgRequest(string id)
+    {
+        if (string.IsNullOrEmpty(id) || _server == null)
+            return;
+        var now = DateTime.UtcNow;
+        if (_consoleRows.TryGetValue(id, out var existing))
+        {
+            if (_m.Queue.Contains(existing))
+            {
+                _consoleLastReq[id] = now;
+                return;
+            }
+            _consoleRows.Remove(id);
+            _consoleRowIds.Remove(existing);
+            _consoleSpeed.Remove(existing);
+            _consoleIdle.Remove(existing);
+            _consoleLastReq.Remove(id);
+        }
+        // Already tracked by a Send PKG / Copy row? Let that path own it.
+        lock (_runLock)
+        {
+            if (_activeIds.Values.Contains(id))
+                return;
+            foreach (var q in _m.Queue)
+            {
+                if (q.Game == null)
+                    continue;
+                if (q.State is not ("queued" or "sending" or "copying" or "console pulling"))
+                    continue;
+                if (_pathIds.TryGetValue(q.Game.Path, out var qid) && qid == id)
+                    return;
+            }
+        }
+        if (!_registry.TryGetValue(id, out string? path) || string.IsNullOrEmpty(path))
+            return;
+        GameItem? g;
+        lock (_runLock)
+        {
+            g = _all.FirstOrDefault(x => string.Equals(x.Path, path, StringComparison.OrdinalIgnoreCase));
+        }
+        if (g == null)
+            return;
+        // Fresh byte counter for this console-initiated pull (the same id may
+        // have served an earlier attempt in this session).
+        _server.ResetServed(id);
+        var row = new QueueItem
+        {
+            Game = g,
+            State = "console pulling",
+            Message = "console is pulling (web)…",
+            Percent = 0,
+            CanResume = false,
+        };
+        _m.Queue.Add(row);
+        _consoleRows[id] = row;
+        _consoleRowIds[row] = id;
+        _consoleLastReq[id] = now;
+        _consoleSpeed[row] = (now, _server.ServedFor(id));
+        _consoleIdle[row] = 0;
+        UpdateQueueLabel();
+    }
+
+    private bool HasActiveSendRows()
+    {
+        lock (_runLock)
+            return _activeIds.Count > 0;
+    }
+
+    /// <summary>1s UI tick for console-web (non-Send-PKG) downloads: live
+    /// progress bar, per-row speed, bottom speed/ETA, completion + stall.</summary>
+    private void ConsoleRowsTick()
+    {
+        if (_consoleRows.Count == 0 || _server == null)
+            return;
+        var now = DateTime.UtcNow;
+        long totalSize = 0, totalServed = 0;
+        var finished = new List<(QueueItem Row, string Id, bool Ok)>();
+        foreach (var kv in _consoleRows.ToList())
+        {
+            string id = kv.Key;
+            QueueItem row = kv.Value;
+            if (!_m.Queue.Contains(row) || row.Game == null)
+            {
+                finished.Add((row, id, false)); // removed by user / Clear done
+                continue;
+            }
+            long size = Math.Max(0, row.Game.SizeBytes);
+            long delta = Math.Max(0, _server.ServedFor(id));
+            long shown = size > 0 ? Math.Min(delta, size) : delta;
+            totalSize += size;
+            totalServed += shown;
+            double speed = 0;
+            if (_consoleSpeed.TryGetValue(row, out var prev))
+            {
+                double dt = (now - prev.T).TotalSeconds;
+                long dd = delta - prev.Bytes;
+                if (dt >= 0.25 && dd >= 0)
+                {
+                    speed = dd / dt;
+                    _consoleSpeed[row] = (now, delta);
+                }
+            }
+            else
+            {
+                _consoleSpeed[row] = (now, delta);
+            }
+            string spd = speed > 0.5 ? FormatSpeed(speed) : "";
+            row.State = "console pulling";
+            row.Percent = size <= 0 ? 0 : Math.Min(100, delta * 100.0 / size);
+            row.Speed = spd;
+            if (delta > 0 && size > 0)
+                row.Message = $"{Program.FormatSize(shown)} / {Program.FormatSize(size)}" +
+                    (spd.Length > 0 ? " • " + spd : "") + " • web";
+            else
+                row.Message = "console is pulling (web)…";
+            if (IsDownloaded(delta, size))
+            {
+                int idle = _consoleIdle.TryGetValue(row, out var iv) ? iv + 1 : 1;
+                _consoleIdle[row] = idle;
+                if (idle >= 4)
+                    finished.Add((row, id, true));
+            }
+            else
+            {
+                _consoleIdle[row] = 0;
+                bool recent = _consoleLastReq.TryGetValue(id, out var lastReq) &&
+                    (now - lastReq).TotalSeconds < 60;
+                if (!recent)
+                    finished.Add((row, id, false));
+            }
+        }
+        string? doneTitle = null, failTitle = null;
+        foreach (var (row, id, ok) in finished)
+        {
+            _consoleRows.Remove(id);
+            _consoleRowIds.Remove(row);
+            _consoleSpeed.Remove(row);
+            _consoleIdle.Remove(row);
+            _consoleLastReq.Remove(id);
+            if (!_m.Queue.Contains(row))
+                continue;
+            if (ok)
+            {
+                doneTitle = row.Game?.Title;
+                MarkSent(row, "sent to console queue (web)");
+            }
+            else
+            {
+                failTitle = row.Game?.Title;
+                row.State = "failed";
+                row.Speed = "";
+                row.Message = "console stopped pulling (web)";
+                row.CanResume = false;
+                UpdateQueueLabel();
+            }
+        }
+        if (_consoleRows.Count > 0)
+        {
+            if (!HasActiveSendRows())
+                UpdateEta(_consoleRows.Count, totalSize, totalServed);
+            var first = _consoleRows.Values.FirstOrDefault(r => r.Game != null && _m.Queue.Contains(r));
+            if (first != null)
+                _m.Status = $"Console is pulling {first.Game.Title} (web install)…";
+        }
+        else
+        {
+            if (!HasActiveSendRows() && !_m.Queue.Any(q => q.State == "copying"))
+            {
+                _m.SpeedText = "";
+                _m.EtaText = "";
+            }
+            if (!HasActiveSendRows())
+            {
+                if (doneTitle != null)
+                    _m.Status = $"Console downloaded {doneTitle} — check the console.";
+                else if (failTitle != null)
+                    _m.Status = $"Console stopped pulling {failTitle}.";
+            }
+        }
     }
 
     private async Task SendFilesAsync(List<QueueItem> files)

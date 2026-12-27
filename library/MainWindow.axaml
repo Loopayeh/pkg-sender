@@ -2,8 +2,11 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="clr-namespace:PkgSender.Views"
         x:Class="PkgSender.MainWindow"
-        Title="PKG Sender • by Loopayeh" Width="1200" Height="700"
-        MinWidth="1140" MinHeight="560" Icon="/Assets/logo.ico"
-        Background="#171717" FontFamily="Segoe UI, Inter">
+        Title="PKG Sender  •  by Loopayeh"
+        Width="1240" Height="760" MinWidth="1140" MinHeight="600"
+        Icon="/Assets/logo.ico"
+        Background="{StaticResource WindowBgBrush}"
+        Foreground="#F4F4F5"
+        FontFamily="Segoe UI Variable Text, Segoe UI, Inter">
     <views:LibraryView/>
 </Window>

@@ -2,7 +2,169 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="PkgSender.App"
              RequestedThemeVariant="Dark">
+    <Application.Resources>
+        <!-- Graphite theme: OpenCode-inspired neutral monochrome — shared with Game Library -->
+        <LinearGradientBrush x:Key="AccentBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Color="#FAFAFA" Offset="0"/>
+            <GradientStop Color="#D4D4D8" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="AccentBrushHover" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Color="#FFFFFF" Offset="0"/>
+            <GradientStop Color="#E4E4E7" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="WindowBgBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+            <GradientStop Color="#1D1D20" Offset="0"/>
+            <GradientStop Color="#18181B" Offset="0.55"/>
+            <GradientStop Color="#141416" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="PanelBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+            <GradientStop Color="#222225" Offset="0"/>
+            <GradientStop Color="#1C1C1F" Offset="1"/>
+        </LinearGradientBrush>
+        <SolidColorBrush x:Key="TextBrush" Color="#F4F4F5"/>
+        <SolidColorBrush x:Key="MutedBrush" Color="#A1A1AA"/>
+        <SolidColorBrush x:Key="DimBrush" Color="#71717A"/>
+        <SolidColorBrush x:Key="LineBrush" Color="#17FFFFFF"/>
+    </Application.Resources>
     <Application.Styles>
         <FluentTheme/>
+
+        <!-- ============ typography / controls (Graphite theme) ============ -->
+        <Style Selector="Window">
+            <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI, Inter"/>
+            <Setter Property="Foreground" Value="#F4F4F5"/>
+        </Style>
+
+        <Style Selector="Button">
+            <Setter Property="Background" Value="{StaticResource AccentBrush}"/>
+            <Setter Property="Foreground" Value="#141416"/>
+            <Setter Property="BorderBrush" Value="#33FFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="14,8"/>
+            <Setter Property="MinHeight" Value="34"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{StaticResource AccentBrushHover}"/>
+            <Setter Property="Foreground" Value="#141416"/>
+            <Setter Property="BorderBrush" Value="#59FFFFFF"/>
+        </Style>
+        <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#C4C4C9"/>
+            <Setter Property="Foreground" Value="#141416"/>
+        </Style>
+        <Style Selector="Button:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#242428"/>
+            <Setter Property="Foreground" Value="#71717A"/>
+            <Setter Property="BorderBrush" Value="#14FFFFFF"/>
+        </Style>
+        <Style Selector="Button.ghost">
+            <Setter Property="Background" Value="#2B2B2F"/>
+            <Setter Property="Foreground" Value="#E4E4E7"/>
+            <Setter Property="BorderBrush" Value="#17FFFFFF"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style Selector="Button.ghost:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#37373C"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#2EFFFFFF"/>
+        </Style>
+        <Style Selector="Button.ghost:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#212124"/>
+            <Setter Property="Foreground" Value="#5F5F68"/>
+            <Setter Property="BorderBrush" Value="#0DFFFFFF"/>
+        </Style>
+        <Style Selector="Button.small">
+            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="MinHeight" Value="28"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="CornerRadius" Value="8"/>
+        </Style>
+        <Style Selector="Button.link">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#A1A1AA"/>
+            <Setter Property="MinHeight" Value="24"/>
+            <Setter Property="Padding" Value="8,3"/>
+            <Setter Property="FontWeight" Value="Normal"/>
+        </Style>
+        <Style Selector="Button.link:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#2B2B2F"/>
+            <Setter Property="Foreground" Value="#F4F4F5"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+        </Style>
+
+        <Style Selector="TextBox">
+            <Setter Property="Background" Value="#131316"/>
+            <Setter Property="BorderBrush" Value="#1CFFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="10,7"/>
+            <Setter Property="MinHeight" Value="34"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="#F4F4F5"/>
+            <Setter Property="CaretBrush" Value="#FAFAFA"/>
+            <Setter Property="SelectionBrush" Value="#55FFFFFF"/>
+        </Style>
+        <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement">
+            <Setter Property="BorderBrush" Value="#33FFFFFF"/>
+            <Setter Property="Background" Value="#18181B"/>
+        </Style>
+        <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
+            <Setter Property="BorderBrush" Value="#99FFFFFF"/>
+            <Setter Property="Background" Value="#18181B"/>
+        </Style>
+        <Style Selector="TextBox /template/ TextBlock#PART_Watermark">
+            <Setter Property="Foreground" Value="#71717A"/>
+        </Style>
+
+        <Style Selector="ComboBox">
+            <Setter Property="Background" Value="#232326"/>
+            <Setter Property="BorderBrush" Value="#1CFFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="MinHeight" Value="34"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="#F4F4F5"/>
+        </Style>
+        <Style Selector="ComboBoxItem">
+            <Setter Property="CornerRadius" Value="7"/>
+            <Setter Property="Padding" Value="10,7"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="#E4E4E7"/>
+        </Style>
+        <Style Selector="ComboBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#333338"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+        </Style>
+        <Style Selector="ComboBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#44444B"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+        </Style>
+
+        <Style Selector="CheckBox">
+            <Setter Property="Foreground" Value="#A1A1AA"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="MinHeight" Value="28"/>
+        </Style>
+        <Style Selector="CheckBox:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Foreground" Value="#F4F4F5"/>
+        </Style>
+
+        <Style Selector="ToolTip">
+            <Setter Property="Background" Value="#2A2A2E"/>
+            <Setter Property="Foreground" Value="#F4F4F5"/>
+            <Setter Property="BorderBrush" Value="#3AFFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="9,6"/>
+            <Setter Property="FontSize" Value="11.5"/>
+        </Style>
     </Application.Styles>
 </Application>

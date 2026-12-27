@@ -37,6 +37,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdarg.h>
 #include <string.h>
 #include <strings.h>
 #include <unistd.h>
@@ -93,6 +94,64 @@ notify_user(const char *msg)
 	memset(&req, 0, sizeof(req));
 	snprintf(req.message, sizeof(req.message), "%s", msg);
 	sceKernelSendNotificationRequest(0, &req, sizeof(req), 0);
+}
+
+/* -- Startup diagnostic log ------------------------------------------
+ * Written + flushed before each risky startup step so that if the payload
+ * dies silently on a new firmware the last line shows exactly where.
+ * Lives in /user/data/pkg-receiver.log (fallback /data/pkg-receiver.log). */
+static pthread_mutex_t g_slog_lock = PTHREAD_MUTEX_INITIALIZER;
+static FILE *g_slogf = NULL;
+static const char *g_slog_path = "";
+static long g_slog_t0 = 0;
+
+static long
+slog_now_ms(void)
+{
+	struct timeval tv;
+
+	gettimeofday(&tv, NULL);
+	return (long)(tv.tv_sec * 1000L + tv.tv_usec / 1000L);
+}
+
+static void
+slog_open(void)
+{
+	g_slog_t0 = slog_now_ms();
+	g_slogf = fopen("/user/data/pkg-receiver.log", "w");
+	if (g_slogf) {
+		g_slog_path = "/user/data/pkg-receiver.log";
+		return;
+	}
+	g_slogf = fopen("/data/pkg-receiver.log", "w");
+	if (g_slogf)
+		g_slog_path = "/data/pkg-receiver.log";
+}
+
+static void
+slog(const char *fmt, ...)
+{
+	char msg[1024];
+	char line[1200];
+	va_list ap;
+	long t;
+	int n;
+
+	if (!g_slogf)
+		return;
+	va_start(ap, fmt);
+	vsnprintf(msg, sizeof(msg), fmt, ap);
+	va_end(ap);
+	t = slog_now_ms() - g_slog_t0;
+	n = snprintf(line, sizeof(line), "[%6ld ms] %s\n", t, msg);
+	if (n <= 0)
+		return;
+	if ((size_t)n >= sizeof(line))
+		n = (int)sizeof(line) - 1;
+	pthread_mutex_lock(&g_slog_lock);
+	fwrite(line, 1, (size_t)n, g_slogf);
+	fflush(g_slogf);
+	pthread_mutex_unlock(&g_slog_lock);
 }
 
 /* -- Console LAN IP --------------------------------------------------
@@ -282,27 +341,43 @@ prepare_installer_identity(void)
 {
 	pid_t pid = getpid();
 	uint64_t cur;
+	int rc;
 
 	g_fw_major = detect_firmware_major();
-	if (g_fw_major < 10)
+	slog("fw_major=%d fw_code=0x%08X", g_fw_major, (unsigned)g_fw_code);
+	if (g_fw_major < 10) {
+		slog("auth: fw < 10 - SYSTEM switch not needed");
 		return;
+	}
 	cur = kernel_get_ucred_authid(pid);
 	g_auth_before = cur;
 	g_auth_after = cur;
+	slog("auth_before=0x%016llX %s", (unsigned long long)cur,
+	    cur == AUTHID_SYSTEM ? "(SYSTEM)" : "(not SYSTEM)");
 	if (cur == AUTHID_SYSTEM) {
 		g_auth_switch = 1;
+		slog("auth: already SYSTEM");
 		return;
 	}
 	if (cur == 0) {
 		g_auth_switch = -1;
+		slog("auth FAILED: authid read returned 0 - switch not attempted");
 		return;
 	}
-	if (kernel_set_ucred_authid(pid, AUTHID_SYSTEM) == 0) {
+	errno = 0;
+	rc = kernel_set_ucred_authid(pid, AUTHID_SYSTEM);
+	if (rc == 0) {
 		uint64_t now = kernel_get_ucred_authid(pid);
+		int save_errno = errno;
 		g_auth_after = now;
 		g_auth_switch = (now == AUTHID_SYSTEM) ? 1 : -1;
+		slog("auth step: kernel_set_ucred_authid(SYSTEM) rc=0 errno=%d after=0x%016llX verify=%s",
+		    save_errno, (unsigned long long)now,
+		    g_auth_switch == 1 ? "OK" : "FAILED");
 	} else {
 		g_auth_switch = -1;
+		slog("auth step FAILED: kernel_set_ucred_authid(SYSTEM) rc=%d errno=%d",
+		    rc, errno);
 	}
 }
 
@@ -343,20 +418,24 @@ installer_init(void)
 				    "/system/common/lib/libSceIpmi.sprx",
 				    RTLD_LAZY);
 		}
+		slog("installer: ipmi dlopen %s", g_ipmilib ? "OK" : "FAILED");
 		g_applib = dlopen("libSceAppInstUtil.sprx", RTLD_LAZY);
 		if (!g_applib)
 			g_applib = dlopen(
 			    "/system/common/lib/libSceAppInstUtil.sprx",
 			    RTLD_LAZY);
 		if (!g_applib) {
+			slog("installer FAILED: libSceAppInstUtil dlopen failed");
 			pthread_mutex_unlock(&g_inst_lock);
 			return -1;
 		}
+		slog("installer: libSceAppInstUtil dlopen OK");
 	}
 	if (!p_init) {
 		p_init = (init_fn)dlsym(g_applib,
 		    "sceAppInstUtilInitialize");
 		if (!p_init) {
+			slog("installer FAILED: sceAppInstUtilInitialize symbol missing");
 			pthread_mutex_unlock(&g_inst_lock);
 			return -2;
 		}
@@ -365,11 +444,15 @@ installer_init(void)
 		p_install = (install_fn)dlsym(g_applib,
 		    "sceAppInstUtilInstallByPackage");
 		if (!p_install) {
+			slog("installer FAILED: sceAppInstUtilInstallByPackage symbol missing");
 			pthread_mutex_unlock(&g_inst_lock);
 			return -2;
 		}
 	}
+	slog("installer: calling sceAppInstUtilInitialize ...");
 	rc = p_init();
+	slog("installer: sceAppInstUtilInitialize rc=%d (0x%08X)", rc,
+	    (unsigned)rc);
 	g_init_rc = rc;
 	if (rc == 0)
 		g_inst_ready = 1;
@@ -388,7 +471,7 @@ installer_init(void)
 #ifndef TEST_ONLY
 #define LAUNCHER_TID "PKGS12800"
 /* bump on every behavior change; the page shows receiver vs page tags */
-#define RECEIVER_BUILD "20261226-01"
+#define RECEIVER_BUILD "20261227-02"
 
 __asm__(
 ".section .rodata\n"
@@ -467,19 +550,27 @@ launcher_install_if_needed(void)
 	titledir_fn p_titledir;
 	int rc;
 
+	slog("launcher: start");
 	snprintf(dir, sizeof(dir), "/user/app/%s", LAUNCHER_TID);
 	if (stat(dir, &st) == 0) {
 		snprintf(pj, sizeof(pj), "%s/sce_sys/param.json", dir);
 		snprintf(ip, sizeof(ip), "%s/sce_sys/icon0.png", dir);
-		if (stat(pj, &st) == 0 && stat(ip, &st) == 0)
+		if (stat(pj, &st) == 0 && stat(ip, &st) == 0) {
+			slog("launcher: already installed - skip");
 			return; /* already installed */
+		}
 	}
-	if (installer_init() != 0) {
+	slog("launcher: calling installer_init()");
+	rc = installer_init();
+	slog("launcher: installer_init rc=%d (init_rc=%d)", rc, (int)g_init_rc);
+	if (rc != 0) {
 		return; /* AppInstUtil off: installs fail with their own toast */
 	}
 	snprintf(sdir, sizeof(sdir), "%s/sce_sys", dir);
+	slog("launcher: mkdir %s", sdir);
 	if ((mkdir(dir, 0755) != 0 && errno != EEXIST) ||
 	    (mkdir(sdir, 0755) != 0 && errno != EEXIST)) {
+		slog("launcher FAILED: mkdir errno=%d", errno);
 		notify_user("Loopayeh: launcher mkdir failed");
 		return;
 	}
@@ -487,18 +578,24 @@ launcher_install_if_needed(void)
 	snprintf(ip, sizeof(ip), "%s/icon0.png", sdir);
 	if (write_file_once(pj, launcher_param, launcher_param_size) != 0 ||
 	    write_file_once(ip, launcher_icon, launcher_icon_size) != 0) {
+		slog("launcher FAILED: write files errno=%d", errno);
 		notify_user("Loopayeh: launcher file write failed");
 		return;
 	}
+	slog("launcher: wrote param.json + icon0.png");
 	p_titledir = (titledir_fn)dlsym(g_applib,
 	    "sceAppInstUtilAppInstallTitleDir");
 	if (!p_titledir) {
+		slog("launcher: sceAppInstUtilAppInstallTitleDir missing - staged only");
 		notify_user("Loopayeh: launcher staged, registration N/A");
 		return;
 	}
+	slog("launcher: calling sceAppInstUtilAppInstallTitleDir ...");
 	pthread_mutex_lock(&g_inst_lock);
 	rc = p_titledir(LAUNCHER_TID, "/user/app/", NULL);
 	pthread_mutex_unlock(&g_inst_lock);
+	slog("launcher: sceAppInstUtilAppInstallTitleDir rc=%d (0x%08X)", rc,
+	    (unsigned)rc);
 	if (rc == 0)
 		notify_user("Loopayeh: home launcher installed");
 	else {
@@ -512,7 +609,9 @@ static void *
 launcher_worker(void *arg)
 {
 	(void)arg;
+	slog("launcher worker thread started");
 	launcher_install_if_needed();
+	slog("launcher worker thread finished");
 	return NULL;
 }
 
@@ -527,7 +626,7 @@ launcher_start(void)
 #endif /* TEST_ONLY */
 #ifdef TEST_ONLY
 /* TEST_ONLY has no launcher block above, but still reports a build tag */
-#define RECEIVER_BUILD "20261226-01-TEST"
+#define RECEIVER_BUILD "20261227-02-TEST"
 #endif
 
 /* install runs on a detached worker so a slow/hanging SCE call can
@@ -1517,7 +1616,7 @@ static const char UI_HTML[] =
 "document.addEventListener('error',function(ev){var t=ev.target;"
 "if(t&&t.tagName==='IMG'&&t.parentNode&&t.parentNode.className.indexOf('card')>=0){"
 "var s=document.createElement('div');s.className='cov '+covCls({platform:(t.className.indexOf('cov4')>=0?'PS4':'PS5')});"
-"s.innerHTML='<span>PKG</span>';t.parentNode.replaceChild(s,t);}},true)"
+"s.innerHTML='<span>PKG</span>';t.parentNode.replaceChild(s,t);}},true);"
 "function card(g,sub){var d=document.createElement('div');d.className=sub?'member':'card';"
 "var im=(!sub)?(g.hasIcon?'<img class=\"'+covCls(g)+'\" src=\"http://'+pcEl.value+':9898/icon/'+encodeURIComponent(g.id)+'\">':'<div class=\"cov '+covCls(g)+'\"><span>PKG</span></div>'):'';"
 "var meta=esc(g.titleId||'');if(g.version)meta+=' v'+esc(g.version);"
@@ -2171,6 +2270,7 @@ handle_client(int fd)
 		close(fd);
 		return;
 	}
+	slog("http %s %.400s", method, path);
 	/* absolute-form URIs (proxied browsers send
 	 * "GET http://host:port/path?query HTTP/1.1"): strip to origin-form. */
 	{
@@ -2931,21 +3031,34 @@ main(void)
 	int opt = 1;
 	struct sockaddr_in sa;
 
+	slog_open();
+	slog("==========================================================");
+	slog("pkg-receiver start: build=%s pid=%d log=%s",
+	    RECEIVER_BUILD, (int)getpid(),
+	    g_slogf ? g_slog_path : "(none - memory only)");
 	syscall(SYS_thr_set_name, -1, RECEIVER_NAME);
+	slog("step: prepare_installer_identity starting");
 	prepare_installer_identity();
+	slog("step: prepare_installer_identity done (switch=%d)", g_auth_switch);
 
 	/* replace any previous instance: re-inject needs no reboot */
 	for (;;) {
 		pid_t old = find_receiver_peer();
-		if (old <= 0)
+		if (old <= 0) {
+			slog("step: no previous receiver process found");
 			break;
-		if (kill(old, SIGKILL) != 0)
+		}
+		slog("step: killing previous receiver pid=%d", (int)old);
+		if (kill(old, SIGKILL) != 0) {
+			slog("step: kill(pid=%d) failed errno=%d", (int)old, errno);
 			break;
+		}
 		sleep(1);
 	}
 
 	srv = socket(AF_INET, SOCK_STREAM, 0);
 	if (srv < 0) {
+		slog("FATAL: socket failed errno=%d", errno);
 		notify_user("Loopayeh: socket failed, exiting");
 		return 1;
 	}
@@ -2957,15 +3070,19 @@ main(void)
 	sa.sin_port = htons(DPI_PORT);
 
 	if (bind(srv, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
+		slog("FATAL: bind 0.0.0.0:%d failed errno=%d (port busy?)", DPI_PORT, errno);
 		notify_user("Loopayeh: port 12800 busy, exiting");
 		return 1;
 	}
 	if (listen(srv, 8) < 0) {
+		slog("FATAL: listen failed errno=%d", errno);
 		notify_user("Loopayeh: listen failed, exiting");
 		return 1;
 	}
+	slog("step: listening on 0.0.0.0:%d", DPI_PORT);
 
 	resolve_lan_ip();
+	slog("lan_ip=%s", g_lan_ip[0] ? g_lan_ip : "(not resolved)");
 	{
 		char hello[128];
 #ifdef TEST_ONLY
@@ -2986,6 +3103,7 @@ main(void)
 		notify_user(hello);
 	}
 
+	slog("step: starting beacon + pc listener + launcher threads");
 	beacon_start();
 	pc_listen_start();
 
@@ -2993,6 +3111,7 @@ main(void)
 	launcher_start();
 #endif
 
+	slog("READY: entering accept loop on :%d", DPI_PORT);
 	for (;;) {
 		cl = accept(srv, NULL, NULL);
 		if (cl < 0)

@@ -9,7 +9,7 @@ namespace PkgSender.Views;
 public sealed class Ps5CardBackgroundConverter : IValueConverter
 {
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => value is true ? Brushes.Transparent : new SolidColorBrush(Color.Parse("#2A2A2A"));
+        => new SolidColorBrush(Color.Parse(value is true ? "#27272A" : "#222225"));
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         => throw new NotSupportedException();
@@ -19,7 +19,7 @@ public sealed class Ps5ImageBackgroundConverter : IValueConverter
 {
     // Opaque for both: rounded image corners are only visible on a solid bg.
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => new SolidColorBrush(Color.Parse("#101010"));
+        => new SolidColorBrush(Color.Parse("#141416"));
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         => throw new NotSupportedException();
@@ -28,7 +28,7 @@ public sealed class Ps5ImageBackgroundConverter : IValueConverter
 public sealed class SelectedBorderConverter : IValueConverter
 {
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => value is true ? new SolidColorBrush(Color.Parse("#4F8EF7")) : new SolidColorBrush(Color.Parse("#333333"));
+        => new SolidColorBrush(Color.Parse(value is true ? "#ECECEF" : "#26FFFFFF"));
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         => throw new NotSupportedException();
@@ -42,19 +42,20 @@ public sealed class FormatBadgeConverter : IValueConverter
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
         => (value as string)?.ToLowerInvariant() switch
         {
-            "exfat" => new SolidColorBrush(Color.Parse("#34B595")),
-            "ffpfsc" => new SolidColorBrush(Color.Parse("#CE9C40")),
-            "ffpkg" => new SolidColorBrush(Color.Parse("#A27AD8")),
-            _ => new SolidColorBrush(Color.Parse("#6498F0")),
+            "exfat" => new SolidColorBrush(Color.Parse("#4FC7A4")),
+            "ffpfsc" => new SolidColorBrush(Color.Parse("#E5B25C")),
+            "ffpkg" => new SolidColorBrush(Color.Parse("#B07AC9")),
+            _ => new SolidColorBrush(Color.Parse("#D4D4D8")),
         };
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         => throw new NotSupportedException();
 }
+
 public sealed class Ps5CardPaddingConverter : IValueConverter
 {
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => value is true ? new Thickness(0) : new Thickness(10);
+        => new Thickness(10);
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         => throw new NotSupportedException();
@@ -65,7 +66,7 @@ public sealed class Ps5CardPaddingConverter : IValueConverter
 public sealed class SentRowBackgroundConverter : IValueConverter
 {
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => value is true ? new SolidColorBrush(Color.Parse("#1E3A2B")) : new SolidColorBrush(Color.Parse("#2A2A2A"));
+        => new SolidColorBrush(Color.Parse(value is true ? "#16241E" : "#28282C"));
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         => throw new NotSupportedException();
@@ -75,7 +76,7 @@ public sealed class SentRowBackgroundConverter : IValueConverter
 public sealed class SentStateTextConverter : IValueConverter
 {
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => value is true ? new SolidColorBrush(Color.Parse("#6FCF7B")) : new SolidColorBrush(Color.Parse("#7AA5FF"));
+        => new SolidColorBrush(Color.Parse(value is true ? "#4FD1A1" : "#E4E4E7"));
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         => throw new NotSupportedException();

@@ -99,6 +99,9 @@ public sealed record LanNetwork(string InterfaceName, string Description, IPAddr
 
 public sealed record ConsoleFound(string Ip, bool? Busy, string Source);
 
+/// <summary>A LAN host that answers on a receiver/loader port (12800, 8084 or 9021).</summary>
+public sealed record LoaderFound(string Ip, bool Receiver, bool Pldmgr, bool Elfldr);
+
 /// <summary>
 /// Console discovery: UDP beacon first (short timeout), TCP sweep as
 /// fallback. All valid NICs are scanned in parallel, results merged and
@@ -298,6 +301,85 @@ public static class NetDiscovery
         try { await Task.WhenAll(tasks).ConfigureAwait(false); }
         catch (OperationCanceledException) { }
         return results.Values.OrderBy(r => r.Ip).ToList();
+    }
+
+    /// <summary>
+    /// Sweep every physical NIC subnet for hosts where the console can be
+    /// reached before the receiver is running: an already-running receiver
+    /// (:12800), Payload Manager / PLDMGR (:8084), or elfldr (:9021).
+    /// Lets "Send receiver" find the console without the user typing its IP.
+    /// </summary>
+    public static async Task<List<LoaderFound>> FindLoadersAsync(
+        IEnumerable<LanNetwork> nets,
+        Action<string>? progress = null,
+        int timeoutMs = 300,
+        int maxHosts = MaxHostsPerNic,
+        CancellationToken ct = default)
+    {
+        var hosts = new List<IPAddress>();
+        foreach (var net in nets.Where(n => !IsVirtual(n)))
+        {
+            string own = net.Address.ToString();
+            foreach (var h in net.EnumerateHosts(maxHosts))
+                if (h.ToString() != own)
+                    hosts.Add(h);
+        }
+        try
+        {
+            progress?.Invoke($"Scanning {hosts.Count} addresses for Payload Manager (:8084), elfldr (:9021) or receiver (:12800)…");
+        }
+        catch { }
+        return await SweepLoadersAsync(hosts, ReceiverPort, ReceiverDeployer.PldmgrPort, ReceiverDeployer.ElfldrPort, timeoutMs, ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Sweep an explicit host list (used by FindLoadersAsync and tests).</summary>
+    public static async Task<List<LoaderFound>> SweepLoadersAsync(
+        IEnumerable<IPAddress> hosts,
+        int receiverPort,
+        int pldmgrPort,
+        int elfldrPort,
+        int timeoutMs = 300,
+        CancellationToken ct = default)
+    {
+        var results = new ConcurrentDictionary<string, LoaderFound>(StringComparer.OrdinalIgnoreCase);
+        using var sem = new SemaphoreSlim(128);
+        var tasks = new List<Task>();
+        foreach (var host in hosts.Distinct())
+        {
+            tasks.Add(Task.Run(async () =>
+            {
+                await sem.WaitAsync(ct).ConfigureAwait(false);
+                try
+                {
+                    if (ct.IsCancellationRequested) return;
+                    string ip = host.ToString();
+                    bool recvOpen = await TcpOpenAsync(host, receiverPort, timeoutMs, ct).ConfigureAwait(false);
+                    if (recvOpen &&
+                        await ReceiverDeployer.IsReceiverUpAsync(ip, receiverPort, Math.Max(timeoutMs * 4, 1200), ct).ConfigureAwait(false))
+                    {
+                        results[ip] = new LoaderFound(ip, true, false, false);
+                        return;
+                    }
+                    bool pldmgr = await TcpOpenAsync(host, pldmgrPort, timeoutMs, ct).ConfigureAwait(false);
+                    if (pldmgr)
+                    {
+                        results[ip] = new LoaderFound(ip, false, true, false);
+                        return;
+                    }
+                    bool elfldr = await TcpOpenAsync(host, elfldrPort, timeoutMs, ct).ConfigureAwait(false);
+                    if (elfldr)
+                        results[ip] = new LoaderFound(ip, false, false, true);
+                }
+                finally
+                {
+                    sem.Release();
+                }
+            }, ct));
+        }
+        try { await Task.WhenAll(tasks).ConfigureAwait(false); }
+        catch (OperationCanceledException) { }
+        return results.Values.OrderBy(r => r.Ip, StringComparer.Ordinal).ToList();
     }
 
     /// <summary>

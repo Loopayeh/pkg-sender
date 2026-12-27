@@ -10,5 +10,7 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="ps4_dpi_payload.bin" />
+    <!-- PS5 receiver shipped inside the app so "Send receiver" works with no loose file. -->
+    <EmbeddedResource Include="..\payload\pkg-receiver.elf" LogicalName="PkgSender.pkg-receiver.elf" Condition="Exists('..\payload\pkg-receiver.elf')" />
   </ItemGroup>
 </Project>

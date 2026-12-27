@@ -4,13 +4,14 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="clr-namespace:PkgSender.ViewModels"
              xmlns:views="clr-namespace:PkgSender.Views"
-             mc:Ignorable="d" d:DesignWidth="1100" d:DesignHeight="700"
+             mc:Ignorable="d" d:DesignWidth="1240" d:DesignHeight="760"
              x:Class="PkgSender.Views.LibraryView"
-             Foreground="#F1F3F8" Background="#171717" FontFamily="Segoe UI, Inter">
+             Foreground="#F4F4F5" Background="Transparent"
+             RenderOptions.BitmapInterpolationMode="HighQuality"
+             FontFamily="Segoe UI Variable Text, Segoe UI, Inter">
   <UserControl.Resources>
     <views:Ps5CardBackgroundConverter x:Key="Ps5CardBg"/>
     <views:Ps5ImageBackgroundConverter x:Key="Ps5ImgBg"/>
-    <views:Ps5CardPaddingConverter x:Key="Ps5CardPad"/>
     <views:SelectedBorderConverter x:Key="SelBorder"/>
     <views:FormatBadgeConverter x:Key="FormatBadge"/>
     <views:SentRowBackgroundConverter x:Key="SentRowBg"/>
@@ -19,94 +20,172 @@
   <Design.DataContext>
     <vm:LibraryViewModel/>
   </Design.DataContext>
+
   <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" DragDrop.AllowDrop="True" Name="DropRoot">
+    <!-- ambient glow (same language as Game Library) -->
+    <Ellipse Grid.RowSpan="5" Width="760" Height="540" HorizontalAlignment="Left" VerticalAlignment="Top"
+             Margin="-260,-300,0,0" IsHitTestVisible="False">
+      <Ellipse.Fill>
+        <RadialGradientBrush>
+          <GradientStop Color="#0DFFFFFF" Offset="0"/>
+          <GradientStop Color="#00FFFFFF" Offset="1"/>
+        </RadialGradientBrush>
+      </Ellipse.Fill>
+    </Ellipse>
+    <Ellipse Grid.RowSpan="5" Width="660" Height="500" HorizontalAlignment="Right" VerticalAlignment="Top"
+             Margin="0,-280,-220,0" IsHitTestVisible="False">
+      <Ellipse.Fill>
+        <RadialGradientBrush>
+          <GradientStop Color="#0AFFFFFF" Offset="0"/>
+          <GradientStop Color="#00FFFFFF" Offset="1"/>
+        </RadialGradientBrush>
+      </Ellipse.Fill>
+    </Ellipse>
+    <Ellipse Grid.RowSpan="5" Width="900" Height="540" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+             Margin="0,0,0,-380" IsHitTestVisible="False">
+      <Ellipse.Fill>
+        <RadialGradientBrush>
+          <GradientStop Color="#08FFFFFF" Offset="0"/>
+          <GradientStop Color="#00FFFFFF" Offset="1"/>
+        </RadialGradientBrush>
+      </Ellipse.Fill>
+    </Ellipse>
+
     <!-- compact bar (only visible in compact mode) -->
-    <Border Grid.Row="0" Name="CompactBar" IsVisible="False" Background="#202020" BorderBrush="#2A2A2A" BorderThickness="0,0,0,1" Padding="12,8">
+    <Border Grid.Row="0" Name="CompactBar" IsVisible="False" Background="#D91C1C1F"
+            BorderBrush="#17FFFFFF" BorderThickness="0,0,0,1" Padding="14,10">
       <Grid ColumnDefinitions="Auto,Auto,*,Auto">
-        <TextBlock Grid.Column="0" Text="{Binding TestResult}" VerticalAlignment="Center" FontSize="12" Foreground="#F1F3F8" Margin="0,0,12,0"/>
-        <TextBlock Grid.Column="1" Text="{Binding SpeedText}" VerticalAlignment="Center" FontSize="12" Foreground="#6FCF7B" FontWeight="Bold" Margin="0,0,12,0"/>
-        <TextBlock Grid.Column="2" Text="{Binding EtaText}" VerticalAlignment="Center" FontSize="12" Foreground="#4F8EF7" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
-        <Button Grid.Column="3" Content="Expand" Name="BtnExpand" Classes="ghost" Padding="12,4" FontSize="11" FontWeight="Normal"/>
+        <TextBlock Grid.Column="0" Text="{Binding TestResult}" VerticalAlignment="Center" FontSize="12"
+                   FontWeight="SemiBold" Foreground="#F4F4F5" Margin="0,0,12,0"/>
+        <TextBlock Grid.Column="1" Text="{Binding SpeedText}" VerticalAlignment="Center" FontSize="12"
+                   Foreground="#4FD1A1" FontWeight="Bold" Margin="0,0,12,0"/>
+        <TextBlock Grid.Column="2" Text="{Binding EtaText}" VerticalAlignment="Center" FontSize="11.5"
+                   Foreground="#E4E4E7" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+        <Button Grid.Column="3" Content="Expand" Name="BtnExpand" Classes="ghost small"/>
       </Grid>
     </Border>
 
-    <!-- header -->
-    <Border Grid.Row="1" Name="HeaderBar" Background="#202020" Padding="16,12">
-      <Grid ColumnDefinitions="*,Auto">
-        <StackPanel Orientation="Horizontal" Spacing="12">
-          <Border Background="#4F8EF7" CornerRadius="9" Width="38" Height="38" ClipToBounds="True">
-            <Image Source="/Assets/logo.png" Width="38" Height="38"/>
+    <!-- header / top bar -->
+    <Border Grid.Row="1" Name="HeaderBar" Background="#CC1C1C1F" BorderBrush="#14FFFFFF"
+            BorderThickness="0,0,0,1" Padding="18,10">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <!-- brand -->
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="11" VerticalAlignment="Center">
+          <Border Width="40" Height="40" CornerRadius="12" ClipToBounds="True" Background="#FFFFFF"
+                  BoxShadow="0 6 18 0 #66000000">
+            <Viewbox Width="40" Height="40" Stretch="Uniform">
+              <Canvas Width="1024" Height="1024">
+                <Rectangle Width="1024" Height="1024" RadiusX="224" RadiusY="224" Fill="#FFFFFF"/>
+                <Path Fill="#0B0B0B" Data="M 472.5 150.5 L 472.5 591 L 303.8 762.4 L 303.8 288 Z"/>
+                <Path Fill="#0B0B0B" Data="M 485.5 607 L 857.6 607 L 688.5 775.9 L 316.5 775.9 Z"/>
+                <Path Stroke="#0B0B0B" StrokeThickness="64" StrokeLineCap="Round" Data="M 605.69 453.09 A 100 100 0 0 1 754.31 453.09 M 537.32 391.53 A 192 192 0 0 1 822.68 391.53"/>
+                <Ellipse Canvas.Left="632" Canvas.Top="472" Width="96" Height="96" Fill="#0B0B0B"/>
+              </Canvas>
+            </Viewbox>
           </Border>
           <StackPanel Spacing="1" VerticalAlignment="Center">
-            <TextBlock Text="PKG Sender" FontSize="18" FontWeight="Bold" Foreground="#F1F3F8"/>
-            <TextBlock Text="PKG install over LAN" FontSize="11" Foreground="#8B93A5"/>
+            <TextBlock Text="PKG Sender" FontSize="17" FontWeight="Bold" Foreground="#F4F4F5" LetterSpacing="0.1"/>
+            <TextBlock Text="LAN installer for PS4 &amp; PS5  ·  by Loopayeh" FontSize="10.5" Foreground="#A1A1AA"/>
           </StackPanel>
         </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <Border Background="#2A2A2A" CornerRadius="6" Padding="10,6">
+
+        <!-- search (Game Library style glass field) -->
+        <Border Grid.Column="1" Background="#14131316" BorderBrush="#17FFFFFF" BorderThickness="1"
+                CornerRadius="12" Height="38" Margin="20,0" MaxWidth="540" MinWidth="220"
+                VerticalAlignment="Center" HorizontalAlignment="Stretch">
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            <Path Grid.Column="0" Width="15" Height="15" Margin="12,0,0,0" VerticalAlignment="Center"
+                  Stroke="#71717A" StrokeThickness="1.7" StrokeLineCap="Round"
+                  Data="M 10.5,10.5 L 14.5,14.5 M 6.5,1.5 A 5,5 0 1 0 6.5,11.5 A 5,5 0 1 0 6.5,1.5 Z"/>
+            <TextBox Grid.Column="1" Name="SearchBox" Text="{Binding Search, Mode=TwoWay}"
+                     Watermark="Search title, Title ID, file name…" Background="Transparent"
+                     BorderThickness="0" MinHeight="30" Padding="8,5" CornerRadius="8"/>
+            <Button Grid.Column="2" Name="BtnClearSearch" Content="✕" Classes="link"
+                    Padding="7,3" FontSize="11" Margin="0,0,3,0" VerticalAlignment="Center"
+                    ToolTip.Tip="Clear search"/>
+          </Grid>
+        </Border>
+
+        <!-- connection + receiver + PC IP -->
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Border Background="#28282C" BorderBrush="#17FFFFFF" BorderThickness="1" CornerRadius="12" Padding="11,7">
+            <TextBlock Name="TestResultText" Text="{Binding TestResult}" VerticalAlignment="Center"
+                       FontSize="11.5" FontWeight="SemiBold" Foreground="#A1A1AA" MaxWidth="150"
+                       TextTrimming="CharacterEllipsis"/>
+          </Border>
+          <Button Content="Send receiver" Name="BtnSendElf" MinWidth="40"
+                  ToolTip.Tip="Step 1: PKG Sender finds your PS5 on the LAN (Payload Manager :8084, elfldr :9021 or a running receiver) and starts pkg-receiver.elf itself — no IP to type, no manual ELF copy"/>
+          <Border Background="#28282C" BorderBrush="#17FFFFFF" BorderThickness="1" CornerRadius="12" Padding="10,4">
             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-              <TextBlock Text="PS" VerticalAlignment="Center" Foreground="#8B93A5" FontSize="11" FontWeight="Bold"/>
-              <TextBox Text="{Binding PsIp, Mode=TwoWay}" Width="120" Watermark="console IP"/>
-              <Button Content="Test" Name="BtnTest" MinWidth="64" Padding="12,9"/>
-              <Button Content="↻ Detect" Name="BtnRedetect" MinWidth="40" ToolTip.Tip="Look for the console again"/>
+              <TextBlock Text="PC" VerticalAlignment="Center" Foreground="#71717A" FontSize="10" FontWeight="Bold" LetterSpacing="1"/>
+              <ComboBox Name="PcIpBox" Width="156" MinHeight="28" Padding="8,4" FontSize="11.5"
+                        ToolTip.Tip="Auto-detected LAN address — pick the NIC on the console's network"/>
             </StackPanel>
           </Border>
-          <Border Background="#2A2A2A" CornerRadius="6" Padding="10,6">
-            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-              <TextBlock Text="PC" VerticalAlignment="Center" Foreground="#8B93A5" FontSize="11" FontWeight="Bold"/>
-              <ComboBox Name="PcIpBox" Width="140" ToolTip.Tip="Auto-detected LAN address — pick the NIC on the console's network"/>
-            </StackPanel>
-          </Border>
-          <Border Background="#2A2A2A" Width="1" Margin="4,6"/>
-          <TextBlock Name="TestResultText" Text="{Binding TestResult}" VerticalAlignment="Center" FontSize="11" Foreground="#8B93A5" MaxWidth="200" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
       </Grid>
     </Border>
 
     <!-- toolbar -->
-    <Border Grid.Row="2" Name="ToolbarBar" Background="#202020" BorderBrush="#2A2A2A" BorderThickness="0,0,0,1" Padding="16,10">
+    <Border Grid.Row="2" Name="ToolbarBar" Background="Transparent" Padding="18,10,18,4">
       <Grid RowDefinitions="Auto,Auto" RowSpacing="8">
         <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto">
-          <Button Grid.Column="0" Content="Scan drives…" Name="BtnAddDrive" MinWidth="120" Margin="0,0,8,0" ToolTip.Tip="Pick drive(s) to search for PKG files"/>
+          <Button Grid.Column="0" Content="Scan drives…" Name="BtnAddDrive" MinWidth="118" Margin="0,0,8,0"
+                  ToolTip.Tip="Pick drive(s) to search for PKG files"/>
           <Button Grid.Column="1" Content="+ Add folder" Name="BtnAddFolder" Classes="ghost" Margin="0,0,8,0"/>
-          <Button Grid.Column="2" Content="Scan" Name="BtnScan" Classes="ghost" Margin="0,0,8,0" ToolTip.Tip="Scan added folders only (drives: Scan drives…)"/>
-          <Border Grid.Column="3" Background="#2A2A2A" Width="1" Margin="4,4,12,4"/>
+          <Button Grid.Column="2" Content="Scan" Name="BtnScan" Classes="ghost" Margin="0,0,8,0"
+                  ToolTip.Tip="Scan added folders only (drives: Scan drives…)"/>
+          <Border Grid.Column="3" Width="1" Background="#17FFFFFF" Margin="4,4,12,4"/>
           <ComboBox Grid.Column="4" Name="PlatformBox" Width="110" Margin="0,0,8,0"/>
-          <ComboBox Grid.Column="5" Name="SortBox" Width="130" Margin="0,0,8,0" ToolTip.Tip="Sort library"/>
+          <ComboBox Grid.Column="5" Name="SortBox" Width="132" Margin="0,0,8,0" ToolTip.Tip="Sort library"/>
           <CheckBox Grid.Column="6" Content="Hide DLC/updates" IsChecked="{Binding HideExtras, Mode=TwoWay}"
-                    VerticalAlignment="Center" Foreground="#8B93A5" FontSize="12"
+                    VerticalAlignment="Center" Foreground="#A1A1AA" FontSize="11.5"
                     ToolTip.Tip="Show only base games — click 🔗×N on a card to see its updates/DLCs"/>
         </Grid>
-        <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
-          <Grid Grid.Column="0" Margin="0,0,8,0">
-            <TextBox Text="{Binding Search, Mode=TwoWay}" Watermark="🔍 Search title, ID…" Padding="10,8,36,8"/>
-            <Button Content="✕" Name="BtnClearSearch" HorizontalAlignment="Right" VerticalAlignment="Center"
-                    Background="Transparent" BorderThickness="0" Padding="10,4" MinWidth="0"
-                    FontSize="11" Foreground="#8B93A5" ToolTip.Tip="Back to full library"/>
-          </Grid>
-          <Button Grid.Column="1" Content="Send PKG" Name="BtnSend" MinWidth="150" FontWeight="Bold" Margin="0,0,8,0" IsEnabled="False" ToolTip.Tip="Send selected .pkg files to the console downloader"/>
-          <Button Grid.Column="2" Content="Copy images" Name="BtnCopy" Classes="ghost" Margin="0,0,8,0" IsEnabled="False" ToolTip.Tip="Copy selected image files (.exfat/.ffpkg/.ffpfsc) to /data/homebrew on the console"/>
-          <Button Grid.Column="3" Content="Share to console" Name="BtnShare" Classes="ghost" Margin="0,0,8,0" ToolTip.Tip="Show this library in the console browser (pkg remote installer page pulls the list + covers from this PC)"/>
-          <Button Grid.Column="4" Content="⏸ Pause all" Name="BtnPauseAll" Classes="ghost" Margin="0,0,8,0" ToolTip.Tip="Pause everything (resumable) — becomes Resume all"/>
-          <Button Grid.Column="5" Content="Clear done" Name="BtnClearDone" ToolTip.Tip="Remove finished rows only — never touches active downloads"/>
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
+          <TextBlock Grid.Column="0" VerticalAlignment="Center" Margin="2,0,14,0"
+                     Text="Send selected titles to the console queue — or share the catalog and install straight from the PS5 browser."
+                     Foreground="#71717A" FontSize="11" TextTrimming="CharacterEllipsis"/>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+            <Button Content="Send PKG" Name="BtnSend" MinWidth="138" FontWeight="Bold" IsEnabled="False"
+                    ToolTip.Tip="Send selected .pkg files to the console downloader"/>
+            <Button Content="Copy images" Name="BtnCopy" Classes="ghost" IsEnabled="False"
+                    ToolTip.Tip="Copy selected image files (.exfat/.ffpkg/.ffpfsc) to /data/homebrew on the console"/>
+            <Button Content="Share to console" Name="BtnShare" Classes="ghost"
+                    ToolTip.Tip="Show this library in the console browser (pkg remote installer page pulls the list + covers from this PC)"/>
+            <Button Content="⏸ Pause all" Name="BtnPauseAll" Classes="ghost"
+                    ToolTip.Tip="Pause everything (resumable) — becomes Resume all"/>
+            <Button Content="Clear done" Name="BtnClearDone" Classes="ghost"
+                    ToolTip.Tip="Remove finished rows only — never touches active downloads"/>
+          </StackPanel>
         </Grid>
       </Grid>
     </Border>
 
     <!-- body -->
-    <Grid Grid.Row="3" Name="BodyGrid" ColumnDefinitions="*,360" Margin="16,12">
-      <Border Name="GamesPanel" Background="#202020" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="8" Padding="10">
+    <Grid Grid.Row="3" Name="BodyGrid" ColumnDefinitions="*,370" Margin="18,6,18,12">
+      <!-- library panel -->
+      <Border Name="GamesPanel" Background="{StaticResource PanelBrush}" BorderBrush="#17FFFFFF"
+              BorderThickness="1" CornerRadius="16" Padding="12" BoxShadow="0 18 44 0 #33000000">
         <Grid RowDefinitions="Auto,Auto,*">
           <Border Grid.Row="0" Name="FilterBanner" IsVisible="{Binding IsFiltering}"
-                  Background="#1E3A5F" BorderBrush="#4F8EF7" BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,0,0,8">
+                  Background="#27272A" BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="10"
+                  Padding="10,7" Margin="0,0,0,10">
             <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Grid.Column="0" Text="{Binding FilterLabel}" Foreground="#BFD6FF" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-              <Button Grid.Column="1" Name="BtnClearFilter" Content="Show all ✕" Classes="ghost" Padding="12,4" FontSize="11" FontWeight="Normal" Margin="8,0,0,0" ToolTip.Tip="Clear the search — back to full library"/>
+              <TextBlock Grid.Column="0" Text="{Binding FilterLabel}" Foreground="#E4E4E7" FontSize="12"
+                         FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+              <Button Grid.Column="1" Name="BtnClearFilter" Content="Show all ✕" Classes="ghost small"
+                      Margin="8,0,0,0" ToolTip.Tip="Clear the search — back to full library"/>
             </Grid>
           </Border>
-          <TextBlock Grid.Row="1" Text="{Binding GamesLabel}" Foreground="#8B93A5" FontSize="12" Margin="4,0,0,8"/>
-          <ListBox Grid.Row="2" Name="GamesList" ItemsSource="{Binding Games}" Background="Transparent" BorderThickness="0"
-                   SelectionMode="Multiple" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+          <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="2,0,2,10">
+            <StackPanel Grid.Column="0" Spacing="2">
+              <TextBlock Text="Library" FontSize="17" FontWeight="Bold" Foreground="#F4F4F5"/>
+              <TextBlock Name="GamesLabel" Text="{Binding GamesLabel}" Foreground="#A1A1AA" FontSize="11.5"/>
+            </StackPanel>
+          </Grid>
+          <ListBox Grid.Row="2" Name="GamesList" ItemsSource="{Binding Games}" Background="Transparent"
+                   BorderThickness="0" SelectionMode="Multiple" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.ItemsPanel>
               <ItemsPanelTemplate>
                 <UniformGrid Columns="6" HorizontalAlignment="Stretch"/>
@@ -114,45 +193,53 @@
             </ListBox.ItemsPanel>
             <ListBox.ItemTemplate>
               <DataTemplate>
-                <Border HorizontalAlignment="Stretch" VerticalAlignment="Top" CornerRadius="2" Margin="4"
+                <Border HorizontalAlignment="Stretch" VerticalAlignment="Top" CornerRadius="13" Margin="4"
                         Background="{Binding IsPs5, Converter={StaticResource Ps5CardBg}}"
                         BorderBrush="{Binding IsSelected, Converter={StaticResource SelBorder}}"
-                        BorderThickness="2"
-                        Padding="10">
-                  <Grid>
-                    <StackPanel Spacing="6">
-                      <Border CornerRadius="{Binding ImageRadius}" ClipToBounds="True" Height="{Binding $self.Bounds.Width}" MaxHeight="130"
-                              Background="{Binding IsPs5, Converter={StaticResource Ps5ImgBg}}">
-                        <Grid>
-                          <Image Source="{Binding Cover}" IsVisible="{Binding HasCover}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                          <TextBlock Text="📦" IsVisible="{Binding NoCover}" FontSize="44" Opacity="0.45" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Grid>
-                      </Border>
-                      <TextBlock Text="{Binding Title}" FontWeight="Bold" FontSize="13" Foreground="#F1F3F8" TextTrimming="CharacterEllipsis" MaxLines="1"/>
-                      <TextBlock Text="{Binding Meta}" FontSize="11" Foreground="#8B93A5" TextTrimming="CharacterEllipsis" MaxLines="1"/>
-                      <Grid ColumnDefinitions="*,Auto">
-                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                          <Border Background="#F1F3F8" CornerRadius="4" Padding="8,2" IsVisible="{Binding IsPs5}">
-                            <TextBlock Text="PS5" FontSize="11" FontWeight="Bold" Foreground="#171717"/>
-                          </Border>
-                          <Border Background="#0070D1" CornerRadius="4" Padding="8,2" IsVisible="{Binding IsPs4}">
-                            <TextBlock Text="PS4" FontSize="11" FontWeight="Bold" Foreground="#FFFFFF"/>
-                          </Border>
-                          <Border Background="#E8A34C" CornerRadius="4" Padding="8,2" IsVisible="{Binding IsDlc}">
-                            <TextBlock Text="DLC" FontSize="11" FontWeight="Bold" Foreground="#171717"/>
-                          </Border>
-                          <Border Background="{Binding Format, Converter={StaticResource FormatBadge}}" CornerRadius="4" Padding="8,2" IsVisible="{Binding IsImage}">
-                            <TextBlock Text="{Binding FormatLabel}" FontSize="11" FontWeight="Bold" Foreground="#FFFFFF"/>
-                          </Border>
-                          <Button Name="LinkBtn" Content="{Binding FamilyCount, StringFormat='🔗×{0}'}"
-                                  IsVisible="{Binding HasFamily}" ToolTip.Tip="{Binding FamilyTip}"
-                                  Padding="8,2" FontSize="11" FontWeight="Bold"
-                                  Background="#2A2A2A" Foreground="#4F8EF7" CornerRadius="4"/>
-                        </StackPanel>
-                        <TextBlock Grid.Column="1" Text="{Binding SizeText}" FontSize="11" Foreground="#8B93A5" VerticalAlignment="Center"/>
+                        BorderThickness="1.5" Padding="10" BoxShadow="0 5 14 0 #30000000">
+                  <StackPanel Spacing="7">
+                    <Border CornerRadius="{Binding ImageRadius}" ClipToBounds="True"
+                            Height="{Binding $self.Bounds.Width}" MaxHeight="142"
+                            Background="{Binding IsPs5, Converter={StaticResource Ps5ImgBg}}">
+                      <Grid>
+                        <Image RenderOptions.BitmapInterpolationMode="HighQuality" Source="{Binding Cover}" IsVisible="{Binding HasCover}" Stretch="UniformToFill"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <TextBlock Text="🎮" IsVisible="{Binding NoCover}" FontSize="36" Opacity="0.28"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
                       </Grid>
-                    </StackPanel>
-                  </Grid>
+                    </Border>
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12.5" Foreground="#F4F4F5"
+                               TextTrimming="CharacterEllipsis" MaxLines="1" ToolTip.Tip="{Binding Title}"/>
+                    <TextBlock Text="{Binding Meta}" FontSize="10.5" Foreground="#A1A1AA"
+                               TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                    <Grid ColumnDefinitions="*,Auto" Margin="0,1,0,0">
+                      <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                        <Border Background="#F4F4F5" CornerRadius="6" Padding="6,2" IsVisible="{Binding IsPs5}">
+                          <TextBlock Text="PS5" FontSize="9.5" FontWeight="Bold" Foreground="#18181B"/>
+                        </Border>
+                        <Border Background="#6B7280" CornerRadius="6" Padding="6,2" IsVisible="{Binding IsPs4}">
+                          <TextBlock Text="PS4" FontSize="9.5" FontWeight="Bold" Foreground="#FFFFFF"/>
+                        </Border>
+                        <Border Background="#E5B25C" CornerRadius="6" Padding="6,2" IsVisible="{Binding IsPatch}">
+                          <TextBlock Text="UPDATE" FontSize="9.5" FontWeight="Bold" Foreground="#1A1208"/>
+                        </Border>
+                        <Border Background="#D97854" CornerRadius="6" Padding="6,2" IsVisible="{Binding IsDlc}">
+                          <TextBlock Text="DLC" FontSize="9.5" FontWeight="Bold" Foreground="#1A1208"/>
+                        </Border>
+                        <Border Background="{Binding Format, Converter={StaticResource FormatBadge}}" CornerRadius="6"
+                                Padding="6,2" IsVisible="{Binding IsImage}">
+                          <TextBlock Text="{Binding FormatLabel}" FontSize="9.5" FontWeight="Bold" Foreground="#1A1208"/>
+                        </Border>
+                        <Button Name="LinkBtn" Content="{Binding FamilyCount, StringFormat='🔗×{0}'}"
+                                IsVisible="{Binding HasFamily}" ToolTip.Tip="{Binding FamilyTip}"
+                                Padding="7,2" MinHeight="0" FontSize="9.5" FontWeight="Bold"
+                                Background="#2D2D32" Foreground="#E4E4E7" BorderBrush="#3F3F46"
+                                BorderThickness="1" CornerRadius="6"/>
+                      </StackPanel>
+                      <TextBlock Grid.Column="1" Text="{Binding SizeText}" FontSize="10" Foreground="#A1A1AA"
+                                 VerticalAlignment="Center" Margin="4,0,0,0"/>
+                    </Grid>
+                  </StackPanel>
                 </Border>
               </DataTemplate>
             </ListBox.ItemTemplate>
@@ -160,46 +247,72 @@
         </Grid>
       </Border>
 
-      <Border Name="QueuePanel" Grid.Column="1" Background="#202020" BorderBrush="#2A2A2A" BorderThickness="1" CornerRadius="8" Padding="12" Margin="12,0,0,0">
+      <!-- send queue panel -->
+      <Border Name="QueuePanel" Grid.Column="1" Background="{StaticResource PanelBrush}"
+              BorderBrush="#17FFFFFF" BorderThickness="1" CornerRadius="16" Padding="14"
+              Margin="12,0,0,0" BoxShadow="0 18 44 0 #33000000">
         <Grid RowDefinitions="Auto,*,Auto">
-          <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" Margin="0,0,0,8">
-            <TextBlock Text="Send queue" FontWeight="Bold" FontSize="13" Foreground="#F1F3F8" VerticalAlignment="Center"/>
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" Margin="0,0,0,10">
+            <TextBlock Grid.Column="0" Text="Send queue" FontWeight="Bold" FontSize="15"
+                       Foreground="#F4F4F5" VerticalAlignment="Center"/>
             <CheckBox Grid.Column="1" Name="CompactBox" Content="Compact" Margin="8,0,8,0"
-                      FontSize="11" Foreground="#8B93A5" VerticalAlignment="Center"
+                      FontSize="11" Foreground="#A1A1AA" VerticalAlignment="Center"
                       ToolTip.Tip="Hide the games library — show only the send queue"/>
             <CheckBox Grid.Column="2" Content="PS4 console" IsChecked="{Binding SequentialMode, Mode=TwoWay}"
-                      FontSize="11" Foreground="#8B93A5" VerticalAlignment="Center"
+                      FontSize="11" Foreground="#A1A1AA" VerticalAlignment="Center"
                       ToolTip.Tip="Tick when the target is a PS4: games install strictly one-by-one (PS5 queues natively)"/>
           </Grid>
           <ListBox Grid.Row="1" Name="QueueList" ItemsSource="{Binding Queue}" Background="Transparent" BorderThickness="0">
             <ListBox.ItemTemplate>
               <DataTemplate>
-                <Border Background="{Binding IsSent, Converter={StaticResource SentRowBg}}" CornerRadius="8" Padding="10" Margin="0,0,0,8">
+                <Border Background="{Binding IsSent, Converter={StaticResource SentRowBg}}"
+                        BorderBrush="#17FFFFFF" BorderThickness="1" CornerRadius="12" Padding="10" Margin="0,0,0,8">
                   <Grid ColumnDefinitions="Auto,*">
-                    <Border Grid.Column="0" Width="46" Height="46" CornerRadius="6" ClipToBounds="True"
-                            Background="#171717" Margin="0,0,10,0" VerticalAlignment="Top">
+                    <Border Grid.Column="0" Width="48" Height="48" CornerRadius="10" ClipToBounds="True"
+                            Background="#141416" Margin="0,0,10,0" VerticalAlignment="Top">
                       <Grid>
-                        <Image Source="{Binding Game.Cover}" IsVisible="{Binding Game.HasCover}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        <TextBlock Text="📦" IsVisible="{Binding Game.NoCover}" FontSize="20" Opacity="0.45" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Image RenderOptions.BitmapInterpolationMode="HighQuality" Source="{Binding Game.Cover}" IsVisible="{Binding Game.HasCover}"
+                               Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <TextBlock Text="🎮" IsVisible="{Binding Game.NoCover}" FontSize="20" Opacity="0.3"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
                       </Grid>
                     </Border>
                     <StackPanel Grid.Column="1" Spacing="4">
-                    <TextBlock Text="{Binding Game.Title}" FontWeight="Bold" FontSize="12" Foreground="#F1F3F8" TextTrimming="CharacterEllipsis" MaxLines="1" ToolTip.Tip="{Binding Game.Title}"/>
-                    <Grid RowDefinitions="Auto,Auto">
-                      <Grid ColumnDefinitions="*,Auto">
-                        <TextBlock Text="{Binding State}" FontSize="12" Foreground="{Binding IsSent, Converter={StaticResource SentStateFg}}" VerticalAlignment="Center"/>
-                        <TextBlock Grid.Column="1" Text="{Binding Speed}" FontSize="12" FontWeight="Bold" Foreground="#6FCF7B" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                      <TextBlock Text="{Binding Game.Title}" FontWeight="SemiBold" FontSize="12.5"
+                                 Foreground="#F4F4F5" TextTrimming="CharacterEllipsis" MaxLines="1"
+                                 ToolTip.Tip="{Binding Game.Title}"/>
+                      <Grid RowDefinitions="Auto,Auto">
+                        <Grid ColumnDefinitions="*,Auto">
+                          <TextBlock Text="{Binding State}" FontSize="11" FontWeight="SemiBold"
+                                     Foreground="{Binding IsSent, Converter={StaticResource SentStateFg}}"
+                                     VerticalAlignment="Center"/>
+                          <TextBlock Grid.Column="1" Text="{Binding Speed}" FontSize="11.5" FontWeight="Bold"
+                                     Foreground="#4FD1A1" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                        </Grid>
+                        <TextBlock Grid.Row="1" Text="{Binding Message}" FontSize="11" Foreground="#C4C4CC"
+                                   VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="2"
+                                   ToolTip.Tip="{Binding Message}"/>
                       </Grid>
-                      <TextBlock Grid.Row="1" Text="{Binding Message}" FontSize="12" Foreground="#C6CBD8" VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="2" ToolTip.Tip="{Binding Message}"/>
-                    </Grid>
-                    <ProgressBar Minimum="0" Maximum="100" Value="{Binding Percent}" Height="6" CornerRadius="3" Foreground="{Binding IsSent, Converter={StaticResource SentStateFg}}" Background="#171717"/>
-                    <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
-                      <Button Grid.Column="1" Name="BtnPause" Content="{Binding PauseText}" IsVisible="{Binding CanPause}" Padding="10,4" FontSize="11" Classes="ghost" Margin="0,0,4,0" ToolTip.Tip="Pause this item / start it again"/>
-                      <Button Grid.Column="2" Name="BtnUp" Content="▲" IsVisible="{Binding CanReorder}" Padding="10,4" FontSize="11" Classes="ghost" Margin="0,0,4,0" ToolTip.Tip="Move up (queued items only)"/>
-                      <Button Grid.Column="3" Name="BtnDown" Content="▼" IsVisible="{Binding CanReorder}" Padding="10,4" FontSize="11" Classes="ghost" Margin="0,0,4,0" ToolTip.Tip="Move down (queued items only)"/>
-                      <Button Grid.Column="4" Name="BtnRemove" Content="✕" Padding="10,4" FontSize="11" Classes="ghost" Margin="0,0,4,0" ToolTip.Tip="Remove from queue (active download is cancelled, resumable)"/>
-                      <Button Grid.Column="5" Name="BtnRetry" Content="⟳ Reinstall" IsVisible="{Binding CanResend}" HorizontalAlignment="Right" Padding="12,4" FontSize="11" ToolTip.Tip="Push this one again right away (next in line)"/>
-                    </Grid>
+                      <ProgressBar Minimum="0" Maximum="100" Value="{Binding Percent}" Height="5" CornerRadius="3"
+                                   Foreground="{Binding IsSent, Converter={StaticResource SentStateFg}}"
+                                   Background="#141416"/>
+                      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" Margin="0,2,0,0">
+                        <Button Grid.Column="1" Name="BtnPause" Content="{Binding PauseText}"
+                                IsVisible="{Binding CanPause}" Classes="ghost small" Padding="8,3" MinHeight="24"
+                                FontSize="10.5" Margin="0,0,4,0" ToolTip.Tip="Pause this item / start it again"/>
+                        <Button Grid.Column="2" Name="BtnUp" Content="▲" IsVisible="{Binding CanReorder}"
+                                Classes="ghost small" Padding="8,3" MinHeight="24" FontSize="10.5" Margin="0,0,4,0"
+                                ToolTip.Tip="Move up (queued items only)"/>
+                        <Button Grid.Column="3" Name="BtnDown" Content="▼" IsVisible="{Binding CanReorder}"
+                                Classes="ghost small" Padding="8,3" MinHeight="24" FontSize="10.5" Margin="0,0,4,0"
+                                ToolTip.Tip="Move down (queued items only)"/>
+                        <Button Grid.Column="4" Name="BtnRemove" Content="✕" Classes="ghost small" Padding="8,3"
+                                MinHeight="24" FontSize="10.5" Margin="0,0,4,0"
+                                ToolTip.Tip="Remove from queue (active download is cancelled, resumable)"/>
+                        <Button Grid.Column="5" Name="BtnRetry" Content="⟳ Reinstall" IsVisible="{Binding CanResend}"
+                                HorizontalAlignment="Right" Classes="small" Padding="10,3" MinHeight="24" FontSize="10.5"
+                                ToolTip.Tip="Push this one again right away (next in line)"/>
+                      </Grid>
                     </StackPanel>
                   </Grid>
                 </Border>
@@ -207,72 +320,89 @@
             </ListBox.ItemTemplate>
           </ListBox>
           <StackPanel Grid.Row="2" Spacing="6" Margin="0,8,0,0">
-            <TextBlock Text="{Binding QueueLabel}" FontSize="11" Foreground="#8B93A5"/>
-            <ProgressBar Minimum="0" Maximum="100" Value="{Binding TotalProgress}" Height="8" CornerRadius="4" Foreground="#4F8EF7" Background="#2A2A2A"/>
+            <TextBlock Text="{Binding QueueLabel}" FontSize="11" Foreground="#A1A1AA"/>
+            <ProgressBar Minimum="0" Maximum="100" Value="{Binding TotalProgress}" Height="8" CornerRadius="4"
+                         Foreground="#ECECEF" Background="#141416"/>
           </StackPanel>
         </Grid>
       </Border>
     </Grid>
 
-    <!-- status -->
-    <Border Grid.Row="4" Name="StatusBar" Background="#202020" BorderBrush="#2A2A2A" BorderThickness="0,1,0,0" Padding="16,8">
-      <Grid ColumnDefinitions="4,*,Auto,Auto,Auto,Auto">
-        <Border Background="#4F8EF7" CornerRadius="2" Margin="0,4"/>
-        <TextBlock Grid.Column="1" Text="{Binding Status}" Margin="10,0,0,0" FontSize="11" Foreground="#F1F3F8" VerticalAlignment="Center"/>
-        <TextBlock Grid.Column="2" Text="{Binding SpeedText}" Margin="12,0,0,0" FontSize="11" FontWeight="Bold" Foreground="#6FCF7B" VerticalAlignment="Center"/>
-        <Button Grid.Column="3" Content="Guide" Name="BtnGuide" Classes="ghost" Margin="8,0,0,0" Padding="12,4" FontSize="11" FontWeight="Normal" ToolTip.Tip="Setup manual"/>
-        <Button Grid.Column="4" Content="Check updates" Name="BtnUpdate" Classes="ghost" Margin="8,0,0,0" Padding="12,4" FontSize="11" FontWeight="Normal"/>
-        <Button Grid.Column="5" Content="♥ About" Name="BtnAbout" Margin="8,0,0,0" Padding="12,4" FontSize="11" FontWeight="Bold" ToolTip.Tip="About PKG Sender — support links"/>
+    <!-- status bar -->
+    <Border Grid.Row="4" Name="StatusBar" Background="#D91C1C1F" BorderBrush="#14FFFFFF"
+            BorderThickness="0,1,0,0" Padding="18,8">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto">
+        <Ellipse Grid.Column="0" Width="8" Height="8" Fill="#4FD1A1" VerticalAlignment="Center" Margin="0,0,9,0"/>
+        <TextBlock Grid.Column="1" Text="{Binding Status}" FontSize="11" Foreground="#D4D4D8"
+                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        <TextBlock Grid.Column="2" Text="{Binding EtaText}" Margin="12,0,0,0" FontSize="11"
+                   Foreground="#A1A1AA" VerticalAlignment="Center"/>
+        <TextBlock Grid.Column="3" Text="{Binding SpeedText}" Margin="12,0,0,0" FontSize="11.5"
+                   FontWeight="Bold" Foreground="#4FD1A1" VerticalAlignment="Center"/>
+        <Button Grid.Column="4" Content="Guide" Name="BtnGuide" Classes="ghost small" Margin="10,0,0,0"
+                ToolTip.Tip="Setup manual"/>
+        <Button Grid.Column="5" Content="Check updates" Name="BtnUpdate" Classes="ghost small" Margin="6,0,0,0"/>
+        <Button Grid.Column="6" Content="♥ About" Name="BtnAbout" Classes="ghost small" Margin="6,0,0,0"
+                ToolTip.Tip="About PKG Sender — support links"/>
       </Grid>
     </Border>
   </Grid>
 
   <UserControl.Styles>
-    <Style Selector="TextBox">
-      <Setter Property="Background" Value="#2A2A2A"/>
-      <Setter Property="BorderBrush" Value="#2A2A2A"/>
-      <Setter Property="CornerRadius" Value="4"/>
-      <Setter Property="Padding" Value="10,8"/>
+    <Style Selector="TextBox#SearchBox">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="MinHeight" Value="30"/>
+      <Setter Property="Padding" Value="8,5"/>
+      <Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="FontSize" Value="12.5"/>
     </Style>
-    <Style Selector="ComboBox">
-      <Setter Property="Background" Value="#2A2A2A"/>
-      <Setter Property="Foreground" Value="#F1F3F8"/>
-      <Setter Property="CornerRadius" Value="4"/>
-      <Setter Property="Padding" Value="10,8"/>
-      <Setter Property="FontSize" Value="12"/>
+    <Style Selector="TextBox#SearchBox:pointerover /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
     </Style>
-    <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
-      <Setter Property="BorderBrush" Value="#4F8EF7"/>
+    <Style Selector="TextBox#SearchBox:focus /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
     </Style>
-    <Style Selector="Button">
-      <Setter Property="Background" Value="#4F8EF7"/>
-      <Setter Property="Foreground" Value="#171717"/>
-      <Setter Property="CornerRadius" Value="4"/>
-      <Setter Property="Padding" Value="16,9"/>
-      <Setter Property="FontSize" Value="12"/>
-      <Setter Property="FontWeight" Value="Bold"/>
+
+    <Style Selector="Button#LinkBtn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#37373D"/>
+      <Setter Property="Foreground" Value="#FFFFFF"/>
+      <Setter Property="BorderBrush" Value="#52525B"/>
     </Style>
-    <Style Selector="Button.ghost">
-      <Setter Property="Background" Value="#404040"/>
-      <Setter Property="Foreground" Value="#F1F3F8"/>
-      <Setter Property="FontWeight" Value="Normal"/>
-    </Style>
-    <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#6EA3F9"/>
-    </Style>
-    <Style Selector="Button:disabled /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#2A2A2A"/>
-      <Setter Property="TextBlock.Foreground" Value="#8B93A5"/>
-    </Style>
+
     <Style Selector="ListBox#GamesList > ListBoxItem">
       <Setter Property="Padding" Value="0"/>
       <Setter Property="Margin" Value="0"/>
       <Setter Property="VerticalAlignment" Value="Top"/>
       <Setter Property="VerticalContentAlignment" Value="Top"/>
+      <Setter Property="Background" Value="Transparent"/>
     </Style>
-    <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="ListBox#GamesList > ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent"/>
+    </Style>
+    <Style Selector="ListBox#GamesList > ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="CornerRadius" Value="0"/>
+    </Style>
+    <Style Selector="ListBox#GamesList > ListBoxItem:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent"/>
+    </Style>
+
+    <Style Selector="ListBox#QueueList > ListBoxItem">
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="Margin" Value="0"/>
+      <Setter Property="Background" Value="Transparent"/>
+    </Style>
+    <Style Selector="ListBox#QueueList > ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent"/>
+    </Style>
+    <Style Selector="ListBox#QueueList > ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent"/>
+    </Style>
+    <Style Selector="ListBox#QueueList > ListBoxItem:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent"/>
     </Style>
   </UserControl.Styles>
 </UserControl>

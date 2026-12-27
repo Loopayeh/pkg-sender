@@ -39,9 +39,11 @@ On first launch the About window opens (support links live there).
 
 ### 1. Start the receiver on the console
 
-1. Jailbreak your PS5 and send `pkg-receiver.elf` (it ships inside the PC install folder).
-2. Wait for the console toast *listening on port 12800*.
-3. On first run the receiver also installs a **pkg remote installer** shortcut on the PS5 home screen (Media category, `PKGS12800`).
+1. Jailbreak your PS5 and keep a loader running: **Payload Manager** (PLDMGR, port `8084`) or **elfldr** (port `9021`).
+2. In PKG Sender press **Send receiver** — it finds your PS5 on the LAN itself (an already-running receiver on :12800, Payload Manager on :8084, or elfldr on :9021), switches to that console, and sends the receiver: upload + launch through Payload Manager (HTTP :8084, works on 0.5 and 0.6), otherwise raw ELF to elfldr (:9021); then it waits for the receiver to answer. No manual IP, no manual ELF copy into a payload manager, no separate file to send. Once connected, pick games and press **Send PKG**.
+   - Prefer doing it by hand? `pkg-receiver.elf` still ships inside the PC install folder — send it through your payload manager like before.
+3. Wait for the console toast *listening on port 12800*.
+4. On first run the receiver also installs a **pkg remote installer** shortcut on the PS5 home screen (Media category, `PKGS12800`).
 
 > **PS5 firmware 14.00–14.42 (experimental):** use the ElNino chain with a 14.xx no-TF kstuff build (e.g. Fenix46's `kstuff-ng-14.xx` / ElKerninoStuff or a compatible fork). Wait for **FPKG patch installed successfully**, then send `pkg-receiver.elf` through elfldr on port 9021. No PC-side change is needed; the receiver detects the firmware, switches to the SYSTEM authid on FW 10+, and exposes diagnostics at `http://<PS5-IP>:12800/api/version`.
 
@@ -49,7 +51,7 @@ On first launch the About window opens (support links live there).
 
 Put the console on the same network as this PC (Wi-Fi or LAN). The console itself needs no internet. See [LAN connection](#lan-connection) below for the direct-cable option.
 
-Open PKG Sender — it finds the console by itself (receiver beacon first, LAN sweep as fallback). If the console got a new DHCP address, it asks: *switch to it?* Press **Test** to verify (status dot goes green).
+Open PKG Sender — it finds the console by itself (receiver beacon first, LAN sweep as fallback). If the console got a new DHCP address, it asks: *switch to it?* The status dot next to **Send receiver** turns green by itself once the receiver answers.
 
 ### 3. Install a PKG game
 
@@ -95,7 +97,7 @@ Reference points on the same setup: USB install ~100 MB/s, plain LAN file transf
 
 ### 2. Connect and test
 
-Same network as the PC (see [LAN connection](#lan-connection)). In PKG Sender type the console IP and press **Test** — it reports which mode it found (`RPI` or `GoldHEN`).
+Same network as the PC (see [LAN connection](#lan-connection)). Open PKG Sender — it finds the console by itself and the status shows which mode it found (`RPI` or `GoldHEN`).
 
 ### 3. Install a PKG game
 
@@ -156,7 +158,7 @@ Because there is no router providing DHCP, you must manually assign an IP addres
 
 The important part is that both devices are on the same subnet (`255.255.255.0`).
 
-**3. Start the receiver** on the console, then launch PKG Sender on your PC. In the app pick the PC address from the PC box, type the console IP, press **Test**.
+**3. Start the receiver** on the console, then launch PKG Sender on your PC. In the app pick the PC address from the PC box, then press **Send receiver** — it finds the console on the LAN itself and starts the receiver.
 
 > ⚠ Do NOT leave a direct cable on automatic IP assignment. Windows or the console may fall back to a `169.254.x.x` address when no DHCP server is available — PKG Sender ignores these automatic link-local addresses on purpose. If the cable is plugged in but nothing is found, this is almost always the cause.
 
@@ -164,7 +166,8 @@ The important part is that both devices are on the same subnet (`255.255.255.0`)
 
 ## Features
 
-- Zero-config networking: auto PC address, console auto-detect with switch prompt, live status dot, re-scan (↻ Detect) button
+- Zero-config networking: auto PC address, console auto-detect at startup with switch prompt, live status dot; **Send receiver** finds the console itself when the IP is unknown or stale
+- **Send receiver**: one click — the app finds the console on the LAN itself when the IP box is empty or stale (sweeps :8084 PLDMGR, :9021 elfldr, :12800 receiver), switches to it, pushes the built-in `pkg-receiver.elf` through Payload Manager (:8084 HTTP upload + launch) or elfldr (:9021 raw ELF), and waits for it on :12800 — no manual IP typing, no manual ELF copy into a payload manager
 - Library: cover art, Title ID, version, size; filter PS5/PS4, sort name/size, search with in-bar clear (✕)
 - Add games three ways: **Scan drives…**, **+ Add folder**, or **drag & drop** files/folders onto the window
 - Family linking: updates and DLCs stay glued to their base game (exact Title ID — regions stay separate); 🔗 chip shows the family, click to filter, click again to go back
@@ -254,10 +257,10 @@ If you enjoy what I build and want to support my work, you can donate — every 
 
 ## Troubleshooting
 
-- **● No receiver (red)** — the elf isn't running on the console. Send it again. On the console page, `page X • receiver Y` mismatch means the same thing.
+- **● Not connected (red)** — the receiver isn't answering. Press **Send receiver** (it stays blue while disconnected): it scans the LAN for the console (Payload Manager :8084, elfldr :9021 or a running receiver) and sends the receiver there itself. Once the dot is green, pick games and press **Send PKG**. On the console page, `page X • receiver Y` mismatch means the same thing.
 - **○ No network (gray)** — this PC has no active LAN/Wi-Fi.
 - **Push goes through but download never starts** — allow inbound TCP port 9898: on Windows in Windows Firewall (the installer adds this rule plus UDP 12801 for beacons); on Linux, e.g. `sudo ufw allow 9898/tcp` or `sudo firewall-cmd --permanent --add-port=9898/tcp`.
-- **Console IP keeps changing (DHCP)** — reopen the app or hit Detect; it offers the new address.
+- **Console IP keeps changing (DHCP)** — just press **Send receiver**: it scans the LAN, switches to the console's new address and starts the receiver. Reopening the app also auto-detects a running receiver and offers the new address.
 - **Image cards without covers** — the header bridge needs `pkgviewer.py` next to the installed app (ships since 1.2.5) plus a Python with `mkpfs`; rescan after installing.
 
 ## Build from source
