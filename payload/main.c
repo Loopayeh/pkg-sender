@@ -248,7 +248,9 @@ typedef struct pkg_metadata {
 	const char *icon_url;
 	uint32_t slot;
 	uint32_t is_playgo_enabled;
+	uint64_t reserved[7];             /* libSceAppInstUtil reads 0x70 bytes */
 } pkg_metadata_t;
+_Static_assert(sizeof(pkg_metadata_t) == 0x70, "pkg_metadata_t must be 0x70");
 
 typedef struct pkg_info {
 	char content_id[48];
@@ -264,11 +266,12 @@ typedef struct playgo_info {
 } playgo_info_t;
 
 /* ── Firmware + install identity (PS5 firmware 10/14+) ────────────────
- * On newer firmware AppInstUtil init/install needs elevated ucred
- * credentials (SYSTEM authid, full SCE caps, attrs bit 0x80); under the
- * default WebKit/elfldr identity Sony's installer wedges or rejects
- * preflight (0x80B22404 / 0x80B2116F). Switch once on FW 10+ and fall
- * back to ShellCore/Debug authid if an install still hits an auth error.
+ * On newer firmware AppInstUtil init/install must run under the SYSTEM
+ * authid with full SCE caps and attrs[3] bit 0x80 (ptrace, ucred+0x83);
+ * staying on the default ShellCore authid risks installer rejection or
+ * watchdog reset. Switch once on FW 10+, and if init/install still hits
+ * an auth error, retry briefly under ShellCore/Debug and always restore
+ * the saved authid immediately afterwards.
  * 14.xx also needs a receiver built with the current ps5-payload-sdk. */
 #define AUTHID_SYSTEM    0x4801000000000013ULL
 #define AUTHID_SHELLCORE 0x3800000000000010ULL
@@ -436,11 +439,16 @@ prepare_installer_identity(void)
 	memset(attrs, 0, sizeof(attrs));
 	rc = kernel_get_ucred_attrs(pid, attrs);
 	if (rc == 0) {
-		attrs[0] |= 0x80;
-		rc = kernel_set_ucred_attrs(pid, attrs);
-		g_attrs_switch = (rc == 0) ? 1 : -1;
-		slog("attrs step: kernel_set_ucred_attrs rc=%d (%s)", rc,
-		    g_attrs_switch == 1 ? "OK" : "FAILED");
+		if (attrs[3] & 0x80) {
+			g_attrs_switch = 1;
+			slog("attrs step: attrs[3] bit 0x80 already set (OK)");
+		} else {
+			attrs[3] |= 0x80;
+			rc = kernel_set_ucred_attrs(pid, attrs);
+			g_attrs_switch = (rc == 0) ? 1 : -1;
+			slog("attrs step: kernel_set_ucred_attrs rc=%d (%s)", rc,
+			    g_attrs_switch == 1 ? "OK" : "FAILED");
+		}
 	} else {
 		g_attrs_switch = -1;
 		slog("attrs step FAILED: kernel_get_ucred_attrs rc=%d", rc);
@@ -520,14 +528,18 @@ installer_init(void)
 	slog("installer: sceAppInstUtilInitialize rc=%d (0x%08X)", rc,
 	    (unsigned)rc);
 	if (rc != 0 && g_fw_major >= 10) {
-		if (switch_authid(AUTHID_SHELLCORE, "shellcore") == 0) {
+		uint64_t saved = kernel_get_ucred_authid(getpid());
+
+		if (saved != AUTHID_SHELLCORE &&
+		    switch_authid(AUTHID_SHELLCORE, "shellcore") == 0) {
 			int rc2 = p_init();
 			slog("installer: retry init under shellcore rc=%d (0x%08X)",
 			    rc2, (unsigned)rc2);
 			if (rc2 == 0)
 				rc = 0;
-			else
-				switch_authid(AUTHID_SYSTEM, "system");
+			if (saved != 0)
+				switch_authid(saved,
+				    saved == AUTHID_SYSTEM ? "system" : "restored");
 		}
 	}
 	g_init_rc = rc;
@@ -548,7 +560,7 @@ installer_init(void)
 #ifndef TEST_ONLY
 #define LAUNCHER_TID "PKGS12800"
 /* bump on every behavior change; the page shows receiver vs page tags */
-#define RECEIVER_BUILD "20261227-03"
+#define RECEIVER_BUILD "20261227-04"
 
 __asm__(
 ".section .rodata\n"
@@ -703,7 +715,7 @@ launcher_start(void)
 #endif /* TEST_ONLY */
 #ifdef TEST_ONLY
 /* TEST_ONLY has no launcher block above, but still reports a build tag */
-#define RECEIVER_BUILD "20261227-03-TEST"
+#define RECEIVER_BUILD "20261227-04-TEST"
 #endif
 
 /* install runs on a detached worker so a slow/hanging SCE call can
@@ -796,8 +808,7 @@ auth_retryable(int rc)
 {
 	unsigned u = (unsigned)rc;
 
-	return u == 0x80B22404U || u == 0x80B2116FU ||
-	    u == 0x80020001U || u == 0x8002000DU;
+	return u == 0x80B22404U || u == 0x80020001U || u == 0x8002000DU;
 }
 
 /* returns 0 on success, SCE error code otherwise */
@@ -868,7 +879,7 @@ installer_install(const char *path, const char *want_name,
 	pthread_mutex_lock(&g_inst_lock);
 	rc = p_install(&meta, &info, &playgo);
 	if (rc != 0 && g_fw_major >= 10 && auth_retryable(rc)) {
-		uint64_t saved = g_auth_after;
+		uint64_t saved = kernel_get_ucred_authid(getpid());
 
 		slog("installer: install rc=0x%08X, trying fallback authid",
 		    (unsigned)rc);
@@ -888,7 +899,7 @@ installer_install(const char *path, const char *want_name,
 			slog("installer: retry under debug rc=0x%08X",
 			    (unsigned)rc);
 		}
-		if (rc != 0 && saved != 0 && g_auth_after != saved)
+		if (saved != 0 && kernel_get_ucred_authid(getpid()) != saved)
 			switch_authid(saved,
 			    saved == AUTHID_SYSTEM ? "system" : "restored");
 	}
