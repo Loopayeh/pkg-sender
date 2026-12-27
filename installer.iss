@@ -1,5 +1,5 @@
 ; PKG Sender installer — per-user, no admin needed. Mirrors pkg-viewer/installer.iss.
-#define AppVer "1.2.9"
+#define AppVer "1.3.2"
 
 [Setup]
 AppName=PKG Sender
@@ -7,17 +7,17 @@ AppVersion={#AppVer}
 AppPublisher=Loopayeh
 DefaultDirName={autopf}\PKG Sender
 DefaultGroupName=PKG Sender
-OutputDir=D:\OpenCode\pkg-sender
+OutputDir=dist
 OutputBaseFilename=PkgSender-Setup-{#AppVer}
 PrivilegesRequired=lowest
 Compression=lzma2/max
 SolidCompression=yes
 UninstallDisplayName=PKG Sender
 WizardStyle=modern
-SetupIconFile=D:\OpenCode\pkg-sender\library\Assets\logo.ico
+SetupIconFile=library\Assets\logo.ico
 
 [Files]
-Source: "D:\OpenCode\pkg-sender\dist\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
+Source: "dist\PkgSender-{#AppVer}-Folder\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [Icons]
 Name: "{group}\PKG Sender"; Filename: "{app}\PkgSender.exe"

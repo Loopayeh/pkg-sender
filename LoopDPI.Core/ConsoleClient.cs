@@ -90,6 +90,27 @@ public static class ConsoleClient
         return (body.Contains("\"success\""), body);
     }
 
+    /// <summary>
+    /// Last AppInstUtil InstallByPackage result from the receiver's /api/version:
+    /// -998 while a worker is running, 0 = accepted, other = SCE error code.
+    /// Null when the console is offline or runs an old payload without the field.
+    /// </summary>
+    public static async Task<int?> GetInstallRcAsync(string psIp)
+    {
+        string? body = await GetAnyAsync(psIp, "/api/version", 3);
+        if (body == null) return null;
+        const string key = "\"last_install_rc\":";
+        int i = body.IndexOf(key, StringComparison.Ordinal);
+        if (i < 0) return null;
+        i += key.Length;
+        int j = i;
+        if (j < body.Length && body[j] == '-') j++;
+        int d = j;
+        while (j < body.Length && body[j] >= '0' && body[j] <= '9') j++;
+        if (j == d) return null;
+        return int.TryParse(body.AsSpan(i, j - i), out int rc) ? rc : (int?)null;
+    }
+
     public static async Task<(bool Supported, bool Busy)> GetStatusAsync(string psIp)
     {
         string? body = await GetAnyAsync(psIp, "/api/status", 10);

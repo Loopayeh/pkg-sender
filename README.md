@@ -168,6 +168,8 @@ The important part is that both devices are on the same subnet (`255.255.255.0`)
 
 - Zero-config networking: auto PC address, console auto-detect at startup with switch prompt, live status dot; **Send receiver** finds the console itself when the IP is unknown or stale
 - **Send receiver**: one click — the app finds the console on the LAN itself when the IP box is empty or stale (sweeps :8084 PLDMGR, :9021 elfldr, :12800 receiver), switches to it, pushes the built-in `pkg-receiver.elf` through Payload Manager (:8084 HTTP upload + launch) or elfldr (:9021 raw ELF), and waits for it on :12800 — no manual IP typing, no manual ELF copy into a payload manager
+- Right-click any game card or queue row: **Open file location** in Explorer, copy path / file name / Title ID, send PKG or copy images straight from the menu, and jump to the game's updates & DLC family
+- PS5 updates (LIH delta packages) show up as UPDATE cards; if the PS5 refuses a package the queue row fails fast with the SCE error code and a hint (wrong base version, missing base, no space, …)
 - Library: cover art, Title ID, version, size; filter PS5/PS4, sort name/size, search with in-bar clear (✕)
 - Add games three ways: **Scan drives…**, **+ Add folder**, or **drag & drop** files/folders onto the window
 - Family linking: updates and DLCs stay glued to their base game (exact Title ID — regions stay separate); 🔗 chip shows the family, click to filter, click again to go back

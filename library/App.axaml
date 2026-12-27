@@ -166,5 +166,53 @@
             <Setter Property="Padding" Value="9,6"/>
             <Setter Property="FontSize" Value="11.5"/>
         </Style>
+
+        <!-- context menus (Graphite) -->
+        <Style Selector="ContextMenu">
+            <Setter Property="Background" Value="#1F1F23"/>
+            <Setter Property="BorderBrush" Value="#2EFFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Padding" Value="5"/>
+            <Setter Property="MinWidth" Value="236"/>
+            <Setter Property="Foreground" Value="#E4E4E7"/>
+        </Style>
+        <Style Selector="ContextMenu MenuItem">
+            <Setter Property="Foreground" Value="#E4E4E7"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Padding" Value="10,7"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+        <Style Selector="ContextMenu MenuItem:selected /template/ Border#PART_LayoutRoot">
+            <Setter Property="Background" Value="#2F2F35"/>
+        </Style>
+        <Style Selector="ContextMenu MenuItem:selected /template/ ContentPresenter#PART_HeaderPresenter">
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+        </Style>
+        <Style Selector="ContextMenu MenuItem:pressed /template/ Border#PART_LayoutRoot:pointerover">
+            <Setter Property="Background" Value="#3A3A42"/>
+        </Style>
+        <Style Selector="ContextMenu MenuItem:pressed /template/ ContentPresenter#PART_HeaderPresenter">
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+        </Style>
+        <Style Selector="ContextMenu MenuItem:disabled /template/ ContentPresenter#PART_HeaderPresenter">
+            <Setter Property="Foreground" Value="#71717A"/>
+        </Style>
+        <Style Selector="ContextMenu MenuItem.ctxHeader">
+            <Setter Property="Padding" Value="10,8,10,6"/>
+        </Style>
+        <Style Selector="ContextMenu MenuItem.ctxHeader:disabled /template/ Border#PART_LayoutRoot">
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+        <Style Selector="ContextMenu MenuItem.ctxPrimary">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="#FAFAFA"/>
+        </Style>
+        <Style Selector="ContextMenu Separator">
+            <Setter Property="Background" Value="#26FFFFFF"/>
+            <Setter Property="Height" Value="1"/>
+            <Setter Property="Margin" Value="6,4"/>
+        </Style>
     </Application.Styles>
 </Application>

@@ -147,13 +147,14 @@ public static class PkgReader
             return null;
         var pjb = pj.Value;
 
-        string title = "", version = "";
+        string title = "", version = "", originVersion = "";
         {
             try
             {
                 using var doc = System.Text.Json.JsonDocument.Parse(cnt.ReadEntry(pjb, 2 * 1024 * 1024));
                 var root = doc.RootElement;
                 version = root.TryGetProperty("contentVersion", out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() ?? "" : "";
+                originVersion = root.TryGetProperty("originContentVersion", out var ov) && ov.ValueKind == System.Text.Json.JsonValueKind.String ? ov.GetString() ?? "" : "";
                 if (root.TryGetProperty("localizedParameters", out var lp) && lp.ValueKind == System.Text.Json.JsonValueKind.Object)
                 {
                     string lang = "en-US";
@@ -196,11 +197,17 @@ public static class PkgReader
         if (string.IsNullOrEmpty(title))
             title = string.IsNullOrEmpty(titleId) ? contentId : titleId;
 
+        // LIH alone is not enough: scene backports wrap full games in LIH too.
+        // A real update carries the CNT patch flag or param.json originContentVersion.
+        bool isPatch = cnt.IsPatch || !string.IsNullOrWhiteSpace(originVersion);
+
         var pars = new List<PkgParam> { new("CONTENT_ID", contentId) };
         if (!string.IsNullOrEmpty(titleId))
             pars.Add(new("TITLE_ID", titleId));
         if (!string.IsNullOrEmpty(version))
             pars.Add(new("VERSION", version));
+        if (!string.IsNullOrEmpty(originVersion))
+            pars.Add(new("ORIGIN_VERSION", originVersion));
         pars.Add(new("PLATFORM", "PS5"));
 
         return new PkgInfo
@@ -208,10 +215,11 @@ public static class PkgReader
             Title = title,
             ContentId = contentId,
             TitleId = titleId,
+            ContentType = isPatch ? "gp" : "",
             Platform = "PS5",
             Version = version,
             IsDlc = IsDlcHeuristic(title, contentId),
-            Description = $"[PS5 {(cnt.IsMeta ? "Meta" : cnt.IsDebug ? "Debug" : "Retail")}] {title}",
+            Description = $"[PS5 {(isPatch ? "Update" : cnt.IsMeta ? "Meta" : cnt.IsDebug ? "Debug" : "Retail")}] {title}",
             PackageSize = input.Length,
             IconData = iconBytes.Length > 0 ? iconBytes : null,
             Params = pars,
@@ -224,6 +232,10 @@ public static class PkgReader
         public long CntBase;
         public bool IsDebug;
         public bool IsMeta;
+        public bool IsLih;
+        public uint ContentFlags;
+        /// <summary>PS5 update/patch CNT flag 0x40000000 (subsequent patch).</summary>
+        public bool IsPatch => (ContentFlags & 0x40000000u) != 0;
         public string ContentId = "";
         /// <summary>Uppercase-hex header digest (CNT+0xFE0, 32 bytes).</summary>
         public string Digest = "";
@@ -246,7 +258,7 @@ public static class PkgReader
                 if (input.Read(magic) != 4)
                     return null;
                 long cntBase;
-                bool isDebug, isMeta;
+                bool isDebug, isMeta, isLih = false;
                 if (magic[0] == 0x7F && magic[1] == (byte)'F' && magic[2] == (byte)'I' && magic[3] == (byte)'H')
                 {
                     Span<byte> fih = stackalloc byte[0x60];
@@ -259,6 +271,23 @@ public static class PkgReader
                     if (emb == 0 || emb > (ulong)input.Length - 0x5A0)
                         return null;
                     cntBase = (long)emb;
+                }
+                else if (magic[0] == 0x7F && magic[1] == (byte)'L' && magic[2] == (byte)'I' && magic[3] == (byte)'H')
+                {
+                    // PS5 delta/update package (LIH): block-based wrapper around
+                    // the changed blocks + embedded CNT metadata. The CNT offset
+                    // lives at 0x30 (some wrappers only carry the inner FIH at
+                    // 0x20, whose +0x58 points at the CNT).
+                    Span<byte> lih = stackalloc byte[0x60];
+                    input.Position = 0;
+                    if (input.Read(lih) != lih.Length)
+                        return null;
+                    isDebug = true;
+                    isMeta = false;
+                    isLih = true;
+                    cntBase = ResolveLihCnt(input, lih);
+                    if (cntBase <= 0)
+                        return null;
                 }
                 else if (magic[0] == 0x7F && magic[1] == (byte)'C' && magic[2] == (byte)'N' && magic[3] == (byte)'T')
                 {
@@ -315,6 +344,8 @@ public static class PkgReader
                     CntBase = cntBase,
                     IsDebug = isDebug,
                     IsMeta = isMeta,
+                    IsLih = isLih,
+                    ContentFlags = ReadU32BE(hdr, 0x78),
                     ContentId = ReadAscii(hdr, 0x40, 0x30),
                     Digest = ReadDigest(input, cntBase),
                 };
@@ -326,6 +357,65 @@ public static class PkgReader
             {
                 return null;
             }
+        }
+
+        /// <summary>Locate the CNT container inside a PS5 LIH delta/update wrapper.</summary>
+        private static long ResolveLihCnt(Stream input, ReadOnlySpan<byte> lih)
+        {
+            if (lih.Length < 0x60 || ReadU16LE(lih.Slice(6, 2)) != 1)
+                return 0;
+            long Probe(long off)
+            {
+                if (off < 0x80 || off > input.Length - 0x5A0)
+                    return 0;
+                long save = input.Position;
+                try
+                {
+                    Span<byte> m = stackalloc byte[4];
+                    input.Position = off;
+                    if (input.Read(m) != 4 || m[0] != 0x7F || m[1] != (byte)'C' || m[2] != (byte)'N' || m[3] != (byte)'T')
+                        return 0;
+                    return off;
+                }
+                finally
+                {
+                    input.Position = save;
+                }
+            }
+            ulong direct = ReadU64LE(lih.Slice(0x30, 8));
+            if (direct > 0 && direct <= (ulong)input.Length)
+            {
+                long ok = Probe((long)direct);
+                if (ok > 0)
+                    return ok;
+            }
+            // Fallback: inner FIH at 0x20, CNT at inner + FIH[0x58].
+            ulong inner = ReadU64LE(lih.Slice(0x20, 8));
+            if (inner > 0 && inner <= (ulong)input.Length - 0x60)
+            {
+                long save = input.Position;
+                try
+                {
+                    Span<byte> fih = stackalloc byte[0x60];
+                    input.Position = (long)inner;
+                    if (input.Read(fih) == fih.Length &&
+                        fih[0] == 0x7F && fih[1] == (byte)'F' && fih[2] == (byte)'I' && fih[3] == (byte)'H')
+                    {
+                        ulong emb = ReadU64LE(fih.Slice(0x58, 8));
+                        if (emb > 0 && inner + emb <= (ulong)input.Length)
+                        {
+                            long ok = Probe((long)(inner + emb));
+                            if (ok > 0)
+                                return ok;
+                        }
+                    }
+                }
+                finally
+                {
+                    input.Position = save;
+                }
+            }
+            return 0;
         }
 
         public (uint Id, string Name, uint Flags, uint DataOff, uint DataSize)? Find(uint id, string name)
@@ -483,6 +573,9 @@ public static class PkgReader
             v = (v << 8) | s[i];
         return v;
     }
+
+    private static ushort ReadU16LE(ReadOnlySpan<byte> s)
+        => (ushort)(s[0] | (s[1] << 8));
 
     /// <summary>PKG header digest: 32 bytes at CNT+0xFE0, uppercase hex (DPI: HeaderDigest).</summary>
     private static string ReadDigest(Stream input, long cntBase)

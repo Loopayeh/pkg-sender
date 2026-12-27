@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -8,6 +9,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -301,6 +303,8 @@ public partial class LibraryView : UserControl
         this.FindControl<ListBox>("GamesList").AddHandler(Button.ClickEvent, OnCardLinkClick);
         // Per-row Resume buttons live inside the queue DataTemplate.
         this.FindControl<ListBox>("QueueList").AddHandler(Button.ClickEvent, OnQueueButtonClick);
+        // Right-click menus: library cards (location, copy, send, family) + queue rows.
+        SetupContextMenus();
         // No auto-scan at startup: the user presses Scan when ready.
         _m.Status = _roots.Count == 0 ? "Add a folder or drives first." : "Press Scan to load the library.";
     }
@@ -574,6 +578,249 @@ public partial class LibraryView : UserControl
             ImmediateFilter();
             e.Handled = true;
         }
+    }
+
+    // ── Right-click context menus (library cards + send queue rows) ──────────
+    private ContextMenu? _gameMenu, _queueMenu;
+    private GameItem? _ctxGame;
+    private readonly List<GameItem> _ctxPicked = new();
+    private QueueItem? _ctxRow;
+
+    private static SolidColorBrush CtxBrush(string hex) => new(Color.Parse(hex));
+
+    private static MenuItem CtxHeader(string titleText, string pathText)
+    {
+        var title = new TextBlock
+        {
+            Text = titleText,
+            FontWeight = FontWeight.SemiBold,
+            FontSize = 12.5,
+            Foreground = CtxBrush("#F4F4F5"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = 320,
+        };
+        var path = new TextBlock
+        {
+            Text = pathText,
+            FontSize = 10.5,
+            Foreground = CtxBrush("#8A8A93"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = 320,
+        };
+        ToolTip.SetTip(path, pathText);
+        var header = new MenuItem
+        {
+            IsEnabled = false,
+            Header = new StackPanel { Spacing = 2, Children = { title, path } },
+        };
+        header.Classes.Add("ctxHeader");
+        return header;
+    }
+
+    private static MenuItem CtxAction(string header, Action click, bool primary = false)
+    {
+        var item = new MenuItem { Header = header };
+        if (primary) item.Classes.Add("ctxPrimary");
+        item.Click += (_, _) => click();
+        return item;
+    }
+
+    private void SetupContextMenus()
+    {
+        // Library cards: one shared menu attached to the list (opens at the pointer).
+        var gm = new ContextMenu { Placement = PlacementMode.Pointer };
+        gm.Opening += (_, e) =>
+        {
+            if (_ctxGame == null || _ctxPicked.Count == 0) { e.Cancel = true; return; }
+            PopulateGameMenu();
+        };
+        _gameMenu = gm;
+        var gamesList = this.FindControl<ListBox>("GamesList");
+        gamesList.ContextMenu = gm;
+        gamesList.AddHandler(Control.ContextRequestedEvent, OnGamesContextRequested, RoutingStrategies.Tunnel);
+
+        // Queue rows: same header + location/copy actions, plus reinstall/remove.
+        var qm = new ContextMenu { Placement = PlacementMode.Pointer };
+        qm.Opening += (_, e) =>
+        {
+            if (_ctxRow?.Game == null) { e.Cancel = true; return; }
+            PopulateQueueMenu();
+        };
+        _queueMenu = qm;
+        var queueList = this.FindControl<ListBox>("QueueList");
+        queueList.ContextMenu = qm;
+        queueList.AddHandler(Control.ContextRequestedEvent, OnQueueContextRequested, RoutingStrategies.Tunnel);
+    }
+
+    private void OnGamesContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        // Right-clicking empty list space: no target -> suppress the menu.
+        if (e.Source is not Control src || src.DataContext is not GameItem g)
+        {
+            _ctxGame = null;
+            _ctxPicked.Clear();
+            e.Handled = true;
+            return;
+        }
+        // Right-clicking a card outside the selection selects just that card;
+        // right-clicking inside a multi-selection keeps it so actions apply to all.
+        var box = GamesBox;
+        var sel = box.SelectedItems;
+        if (sel == null || !sel.Contains(g))
+        {
+            sel?.Clear();
+            sel?.Add(g);
+        }
+        _ctxGame = g;
+        _ctxPicked.Clear();
+        if (sel != null)
+            foreach (var s in sel.OfType<GameItem>())
+                _ctxPicked.Add(s);
+        if (_ctxPicked.Count == 0)
+            _ctxPicked.Add(g);
+    }
+
+    private void OnQueueContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        if (e.Source is Control src && src.DataContext is QueueItem { Game: not null } row)
+        {
+            _ctxRow = row;
+            return;
+        }
+        _ctxRow = null;
+        e.Handled = true;
+    }
+
+    private void PopulateGameMenu()
+    {
+        var menu = _gameMenu;
+        var g = _ctxGame;
+        if (menu == null || g == null) return;
+        var picked = _ctxPicked.Count > 0 ? _ctxPicked.ToList() : new List<GameItem> { g };
+        bool multi = picked.Count > 1;
+        var pkgs = picked.Where(IsPkg).ToList();
+        var imgs = picked.Where(x => x.Role == "Image").ToList();
+
+        menu.Items.Clear();
+        menu.Items.Add(CtxHeader(multi ? $"{picked.Count} items selected" : g.Title, g.Path));
+        menu.Items.Add(new Separator());
+
+        // Primary actions (same behaviour as double-click / toolbar buttons).
+        if (pkgs.Count > 0)
+            menu.Items.Add(CtxAction(pkgs.Count > 1 ? $"Send {pkgs.Count} PKGs to console" : "Send PKG",
+                () => EnqueueGames(pkgs), primary: true));
+        if (imgs.Count > 0)
+            menu.Items.Add(CtxAction(imgs.Count > 1 ? $"Copy {imgs.Count} images to PS5" : "Copy images to PS5",
+                () => _ = CopyImagesAsync(imgs), primary: true));
+
+        menu.Items.Add(new Separator());
+        menu.Items.Add(CtxAction("Open file location", () => ShowInExplorer(g.Path)));
+        if (multi)
+        {
+            menu.Items.Add(CtxAction($"Copy {picked.Count} paths", () =>
+                _ = CopyLinesAsync(picked.Select(x => x.Path), "Path", "paths")));
+            menu.Items.Add(CtxAction($"Copy {picked.Count} file names", () =>
+                _ = CopyLinesAsync(picked.Select(x => Path.GetFileName(x.Path)), "File name", "file names")));
+        }
+        else
+        {
+            menu.Items.Add(CtxAction("Copy path", () => _ = CopyTextAsync(g.Path, "Path")));
+            menu.Items.Add(CtxAction("Copy file name", () => _ = CopyTextAsync(Path.GetFileName(g.Path), "File name")));
+            if (!string.IsNullOrWhiteSpace(g.TitleId))
+                menu.Items.Add(CtxAction("Copy title ID", () => _ = CopyTextAsync(g.TitleId, "Title ID")));
+        }
+
+        if (!multi && g.HasFamily && !string.IsNullOrEmpty(g.FamilyKey))
+        {
+            bool showingFamily = _m.Search == g.FamilyKey;
+            menu.Items.Add(new Separator());
+            menu.Items.Add(CtxAction(
+                showingFamily ? "Show all games" : $"Show updates & DLC ({g.FamilyCount})",
+                () =>
+                {
+                    _m.Search = showingFamily ? "" : g.FamilyKey;
+                    ImmediateFilter();
+                }));
+        }
+    }
+
+    private void PopulateQueueMenu()
+    {
+        var menu = _queueMenu;
+        var row = _ctxRow;
+        if (menu == null || row?.Game == null) return;
+        var g = row.Game;
+
+        menu.Items.Clear();
+        menu.Items.Add(CtxHeader(g.Title, g.Path));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(CtxAction("Open file location", () => ShowInExplorer(g.Path)));
+        menu.Items.Add(CtxAction("Copy path", () => _ = CopyTextAsync(g.Path, "Path")));
+        menu.Items.Add(CtxAction("Copy file name", () => _ = CopyTextAsync(Path.GetFileName(g.Path), "File name")));
+        if (row.CanResend)
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(CtxAction("Reinstall (send again)", () => ResendRow(row), primary: true));
+        }
+        menu.Items.Add(new Separator());
+        menu.Items.Add(CtxAction("Remove from queue", () => RemoveRow(row)));
+    }
+
+    /// <summary>Open Explorer with the file selected (or its folder if missing).</summary>
+    private void ShowInExplorer(string path)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(path)) { _m.Status = "No file path for this item."; return; }
+            string full = Path.GetFullPath(path);
+            if (File.Exists(full))
+            {
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{full}\"") { UseShellExecute = true });
+                _m.Status = "Opened in Explorer: " + Path.GetFileName(full);
+            }
+            else if (Directory.Exists(full))
+            {
+                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{full}\"") { UseShellExecute = true });
+                _m.Status = "Opened in Explorer: " + full;
+            }
+            else
+            {
+                string? dir = Path.GetDirectoryName(full);
+                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+                {
+                    Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
+                    _m.Status = "File is missing — opened its folder: " + dir;
+                }
+                else
+                    _m.Status = "File not found: " + full;
+            }
+        }
+        catch (Exception ex)
+        {
+            _m.Status = "Could not open Explorer: " + Short(ex.Message);
+        }
+    }
+
+    private async Task CopyTextAsync(string text, string what)
+    {
+        try
+        {
+            var clip = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clip == null) { _m.Status = "Clipboard is not available."; return; }
+            await clip.SetTextAsync(text ?? "");
+            _m.Status = $"{what} copied.";
+        }
+        catch (Exception ex)
+        {
+            _m.Status = "Copy failed: " + Short(ex.Message);
+        }
+    }
+
+    private async Task CopyLinesAsync(IEnumerable<string> lines, string one, string many)
+    {
+        var list = lines.Where(s => !string.IsNullOrEmpty(s)).ToList();
+        if (list.Count == 0) { _m.Status = "Nothing to copy."; return; }
+        await CopyTextAsync(string.Join(Environment.NewLine, list), list.Count > 1 ? $"{list.Count} {many}" : one);
     }
 
     private void OnQueueButtonClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)    {
@@ -2185,7 +2432,7 @@ public partial class LibraryView : UserControl
             }
             if (done)
             {
-                Post(() => _m.Status = "Queue finished.");
+                Post(() => { _m.Status = "Queue finished."; _m.EtaText = ""; _m.SpeedText = ""; });
                 Post(() => _m.IsSending = false);
                 return;
             }
@@ -2328,6 +2575,7 @@ public partial class LibraryView : UserControl
                 });
                 return;
             }
+        int baselineRc = await ConsoleClient.GetInstallRcAsync(_m.PsIp) ?? -999;
         var (ok, reply) = await ConsoleClient.PushAsync(_m.PsIp, url, item.Game.Title, iconUrl);
         lock (_runLock)
         {
@@ -2351,7 +2599,97 @@ public partial class LibraryView : UserControl
             item.Message = "queued on console…";
             UpdateQueueLabel();
         });
+        _ = WatchInstallResultAsync(item, baselineRc);
     }
+
+    /// <summary>
+    /// The PS5 can refuse a package right after reading its header (wrong base
+    /// version, missing base, bad patch...). /api/install only queues the work,
+    /// so poll the receiver's last_install_rc and fail the row immediately
+    /// instead of letting MonitorTick wait for a download that never starts.
+    /// </summary>
+    private async Task WatchInstallResultAsync(QueueItem item, int baselineRc)
+    {
+        try
+        {
+            DateTime deadline = DateTime.UtcNow.AddMinutes(15);
+            bool sawPending = false;
+            int delayMs = 250;
+            while (DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(delayMs);
+                delayMs = 700;
+                bool active;
+                lock (_runLock) active = _activeIds.ContainsKey(item);
+                if (!active) return;
+                int? rcOpt = await ConsoleClient.GetInstallRcAsync(_m.PsIp);
+                if (rcOpt == null) continue;
+                int rc = rcOpt.Value;
+                if (rc == -998) { sawPending = true; continue; }
+                if (!sawPending && rc == baselineRc) continue;
+                if (rc == 0) return; // accepted; download tracked by MonitorTick
+                FailInstallRow(item, rc);
+                return;
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private void FailInstallRow(QueueItem item, int rc)
+    {
+        lock (_runLock)
+        {
+            if (!_activeIds.Remove(item)) return;
+            _activeIdle.Remove(item);
+            _activeSince.Remove(item);
+            _stallSince.Remove(item);
+            _speedSamples.Remove(item);
+        }
+        string code = $"0x{(uint)rc:X8}";
+        string hint = InstallErrorHint((uint)rc);
+        Post(() =>
+        {
+            item.State = "failed";
+            item.Speed = "";
+            item.Message = string.IsNullOrEmpty(hint)
+                ? $"PS5 refused: {code} — press Reinstall to retry"
+                : $"PS5 refused: {code} — {hint}";
+            item.CanResume = true;
+            item.CanReorder = false;
+            _m.Status = $"PS5 refused {item.Game.Title}: {code} — {hint}";
+            lock (_runLock)
+            {
+                if (_activeIds.Count == 0)
+                {
+                    _m.EtaText = "";
+                    _m.SpeedText = "";
+                }
+            }
+            UpdateQueueLabel();
+        });
+    }
+
+    private static string InstallErrorHint(uint rc) => rc switch
+    {
+        0x80B21605 => "update/patch rejected: base game missing or wrong base version",
+        0x80A3000F => "this update is for a different game",
+        0x80A30011 => "installed game is the wrong version for this update",
+        0x80A30019 or 0x80B21170 => "update package is invalid or damaged",
+        0x80B21167 => "package does not match the game installed on the PS5",
+        0x80B2116A => "base game must finish installing first",
+        0x80B2116E => "wrong version for the installed game",
+        0x80B2116F => "PS5 declined the package (base game may be missing)",
+        0x80B21164 => "invalid content id",
+        0x80B21104 or 0x80A30002 => "not enough free space on the PS5",
+        0x80B21121 => "PS5 is not connected to a network",
+        0x80B2100D => "PS5 installer was not ready — try again",
+        0x80B2100E => "PS5 installer timed out — try again",
+        0x80A30003 => "invalid install parameters",
+        0x80020001 => "permission denied by the PS5",
+        _ => "install did not start",
+    };
 
     /// <summary>
     /// ▲▼ reorder handles are visible only in PS4 sequential mode and only
