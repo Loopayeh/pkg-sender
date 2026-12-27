@@ -98,6 +98,10 @@ public partial class LibraryView : UserControl
     private readonly Avalonia.Threading.DispatcherTimer _searchTimer = new();
     private const int SearchDebounceMs = 1500;
     private int _filterGen;
+    // Library sections: All / Games / Updates / DLC / Images (+ per-game drilldown).
+    private string _category = "All";
+    private string _familyFilterKey = "";
+    private string _familyFilterTitle = "";
 
     public LibraryView()
     {
@@ -125,6 +129,25 @@ public partial class LibraryView : UserControl
             _m.SortMode = sortBox.SelectedItem as string ?? "Name";
             ApplyFilter();
         };
+        foreach (var (name, cat) in new[]
+        {
+            ("BtnCatAll", "All"), ("BtnCatGames", "Games"), ("BtnCatUpdates", "Updates"),
+            ("BtnCatDlc", "DLC"), ("BtnCatImages", "Images"),
+        })
+        {
+            var btn = this.FindControl<Button>(name);
+            if (btn != null)
+                btn.Click += (_, _) => SetCategory(cat, "");
+        }
+        var drillBack = this.FindControl<Button>("BtnDrillBack");
+        if (drillBack != null)
+            drillBack.Click += (_, _) =>
+            {
+                _familyFilterKey = "";
+                _familyFilterTitle = "";
+                UpdateCategoryUi();
+                ApplyFilter();
+            };
         _m.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(LibraryViewModel.Search))
@@ -133,8 +156,6 @@ public partial class LibraryView : UserControl
                 _searchTimer.Stop();
                 _searchTimer.Start();
             }
-            else if (e.PropertyName == nameof(LibraryViewModel.HideExtras))
-                ApplyFilter();
             else if (e.PropertyName == nameof(LibraryViewModel.SequentialMode))
                 RefreshReorderFlags();
         };
@@ -299,12 +320,17 @@ public partial class LibraryView : UserControl
                     EnqueueGames(new[] { g });
             }
         };
-        // 🔗 chip inside cards: filter the library to that family.
+        // Card buttons: family chip + direct Updates/DLC section links.
         this.FindControl<ListBox>("GamesList").AddHandler(Button.ClickEvent, OnCardLinkClick);
+        // DLC folders list: open a game's DLC folder.
+        var dlcFoldersList = this.FindControl<ItemsControl>("DlcFoldersList");
+        if (dlcFoldersList != null)
+            dlcFoldersList.AddHandler(Button.ClickEvent, OnDlcFolderClick);
         // Per-row Resume buttons live inside the queue DataTemplate.
         this.FindControl<ListBox>("QueueList").AddHandler(Button.ClickEvent, OnQueueButtonClick);
         // Right-click menus: library cards (location, copy, send, family) + queue rows.
         SetupContextMenus();
+        UpdateCategoryUi();
         // No auto-scan at startup: the user presses Scan when ready.
         _m.Status = _roots.Count == 0 ? "Add a folder or drives first." : "Press Scan to load the library.";
     }
@@ -571,12 +597,65 @@ public partial class LibraryView : UserControl
 
     private void OnCardLinkClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (e.Source is Button { Name: "LinkBtn", DataContext: GameItem g } && !string.IsNullOrEmpty(g.FamilyKey))
+        if (e.Source is not Button { DataContext: GameItem g } btn || string.IsNullOrEmpty(g.FamilyKey))
+            return;
+        if (btn.Name == "LinkBtn")
         {
-            // Toggle: click again to go back to the full library.
+            // Toggle family view: click again to go back to the full library.
+            _category = "All";
+            _familyFilterKey = "";
+            _familyFilterTitle = "";
             _m.Search = _m.Search == g.FamilyKey ? "" : g.FamilyKey;
+            UpdateCategoryUi();
             ImmediateFilter();
             e.Handled = true;
+        }
+        else if (btn.Name is "CardUpdatesBtn" or "CardDlcBtn")
+        {
+            // Direct path from a base-game card into its Updates / DLC section.
+            SetCategory(btn.Name == "CardUpdatesBtn" ? "Updates" : "DLC", g.FamilyKey, g.Title);
+            e.Handled = true;
+        }
+    }
+
+    private void OnDlcFolderClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (e.Source is Button { Name: "OpenDlcFolderBtn", DataContext: DlcFolderItem f } &&
+            !string.IsNullOrEmpty(f.FamilyKey))
+        {
+            SetCategory("DLC", f.FamilyKey, f.Title);
+            e.Handled = true;
+        }
+    }
+
+    private void SetCategory(string cat, string familyKey = "", string familyTitle = "")
+    {
+        _category = cat;
+        _familyFilterKey = familyKey ?? "";
+        _familyFilterTitle = familyTitle ?? "";
+        UpdateCategoryUi();
+        ApplyFilter();
+    }
+
+    private void UpdateCategoryUi()
+    {
+        foreach (var (name, cat) in new[]
+        {
+            ("BtnCatAll", "All"), ("BtnCatGames", "Games"), ("BtnCatUpdates", "Updates"),
+            ("BtnCatDlc", "DLC"), ("BtnCatImages", "Images"),
+        })
+        {
+            var b = this.FindControl<Button>(name);
+            if (b != null)
+                b.Classes.Set("ghost", !string.Equals(cat, _category, StringComparison.OrdinalIgnoreCase));
+        }
+        bool drill = _familyFilterKey.Length > 0;
+        _m.ShowDrill = drill;
+        if (drill)
+        {
+            string fam = string.IsNullOrWhiteSpace(_familyFilterTitle) ? _familyFilterKey : _familyFilterTitle;
+            string sec = _category == "DLC" ? "DLC folder" : _category == "Updates" ? "Updates" : _category;
+            _m.DrillLabel = $"{fam} — {sec}";
         }
     }
 
@@ -1627,11 +1706,15 @@ public partial class LibraryView : UserControl
                 ? "Linked (click 🔗 to show only this family):\n" + string.Join("\n", members.Select(m =>
                     $"• {m.Title} ({m.Role}, {m.SizeText})"))
                 : "";
+            int upd = members.Count(x => x.Role == "Patch");
+            int dlcs = members.Count(x => x.Role == "DLC");
             foreach (var m in members)
             {
                 m.FamilyCount = linked ? members.Count : 0;
                 m.HasFamily = linked;
                 m.FamilyTip = tip;
+                m.UpdateCount = linked ? upd : 0;
+                m.DlcCount = linked ? dlcs : 0;
             }
         }
     }
@@ -1690,24 +1773,31 @@ public partial class LibraryView : UserControl
         string raw = (_m.Search ?? "").Trim();
         string pf = _m.PlatformFilter ?? "All";
         string sort = _m.SortMode ?? "Name";
-        bool hideExtras = _m.HideExtras;
+        string category = _category;
+        string familyKey = _familyFilterKey;
+        bool showFolders = category == "DLC" && familyKey.Length == 0;
         try { snapshot = _all.ToArray(); }
         catch { return; }
-        // Repeat of the exact same view (e.g. Show all twice): skip the
-        // GroupBy/sort entirely and re-apply the cached rows.
-        string key = $"{_allVersion}|{q}|{pf}|{sort}|{hideExtras}";
+        // Repeat of the exact same view: skip the background compute.
+        string key = $"{_allVersion}|{q}|{pf}|{sort}|{category}|{familyKey}";
         if (_filterCacheValid && key == _filterCacheKey)
         {
             var cached = _filterCache;
+            var cachedFolders = _filterCacheFolders;
             Post(() =>
             {
                 if (gen != Volatile.Read(ref _filterGen))
                     return;
-                ApplyFilteredRows(cached, q, raw, snapshot.Length);
+                ApplyFilteredRows(cached, cachedFolders, q, raw, snapshot.Length, showFolders);
             });
             return;
         }
-        var computed = await Task.Run(() => ComputeFiltered(snapshot, q, pf, sort, hideExtras));
+        var computed = await Task.Run(() =>
+        {
+            var cf = ComputeFiltered(snapshot, q, pf, sort, category, familyKey);
+            var folders = showFolders ? BuildDlcFolders(snapshot, q, pf) : new List<DlcFolderItem>();
+            return (cf.Rows, cf.Counts, Folders: folders);
+        });
         if (gen != Volatile.Read(ref _filterGen))
             return; // superseded by newer input
         Post(() =>
@@ -1716,25 +1806,33 @@ public partial class LibraryView : UserControl
                 return;
             _filterCacheKey = key;
             _filterCache = computed.Rows;
+            _filterCacheFolders = computed.Folders;
             _filterCacheValid = true;
             _countCache = computed.Counts;
             _countCacheVer = _allVersion;
-            ApplyFilteredRows(computed.Rows, q, raw, snapshot.Length);
+            ApplyFilteredRows(computed.Rows, computed.Folders, q, raw, snapshot.Length, showFolders);
         });
     }
 
     /// <summary>Push computed rows into the visible list + labels (UI thread).</summary>
-    private void ApplyFilteredRows(List<GameItem> rows, string q, string raw, int total)
+    private void ApplyFilteredRows(List<GameItem> rows, List<DlcFolderItem> folders, string q, string raw, int total, bool showFolders)
     {
+        _m.ShowDlcFolders = showFolders;
+        _m.DlcFolders.Clear();
+        if (showFolders)
+            foreach (var f in folders)
+                _m.DlcFolders.Add(f);
         _m.Games.Clear();
-        foreach (var g in rows)
-            _m.Games.Add(g);
+        if (!showFolders)
+            foreach (var g in rows)
+                _m.Games.Add(g);
+        int shown = showFolders ? folders.Count : _m.Games.Count;
         bool filtering = q.Length > 0;
         _m.IsFiltering = filtering;
         _m.FilterLabel = filtering
-            ? (_m.Games.Count == 0
+            ? (shown == 0
                 ? $"🔍 No matches for \"{raw}\""
-                : $"🔍 Filtered by \"{raw}\" — {_m.Games.Count} of {total} shown")
+                : $"🔍 Filtered by \"{raw}\" — {shown} of {total} shown")
             : "";
         UpdateGamesLabel();
     }
@@ -1744,8 +1842,10 @@ public partial class LibraryView : UserControl
     private int _allVersion;
     private string _filterCacheKey = "";
     private List<GameItem> _filterCache = new();
+    private List<DlcFolderItem> _filterCacheFolders = new();
     private bool _filterCacheValid;
-    private (int Ps5, int Ps4, int Fams) _countCache;
+    private sealed record LibraryCounts(int Ps5, int Ps4, int Fams, int Games, int Updates, int Dlcs, int Images);
+    private LibraryCounts _countCache = new(0, 0, 0, 0, 0, 0, 0);
     private int _countCacheVer = -1;
 
     /// <summary>Call after _all changes (UI thread): drops cached views.</summary>
@@ -1756,54 +1856,46 @@ public partial class LibraryView : UserControl
     }
 
     /// <summary>Pure filter+sort over a snapshot (background-thread safe).</summary>
-    private static (List<GameItem> Rows, (int Ps5, int Ps4, int Fams) Counts) ComputeFiltered(GameItem[] all, string q, string pf, string sort, bool hideExtras)
+    private static bool PlatformOk(GameItem g, string pf) =>
+        pf == "PS5" ? g.Platform.StartsWith("PS5") :
+        pf == "PS4" ? g.Platform.StartsWith("PS4") : true;
+
+    private static (List<GameItem> Rows, LibraryCounts Counts) ComputeFiltered(
+        GameItem[] all, string q, string pf, string sort, string category, string familyKey)
     {
-        int ps5 = 0, ps4 = 0;
+        int ps5 = 0, ps4 = 0, games = 0, updates = 0, dlcs = 0, images = 0;
         var famSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var a in all)
         {
             if (a.Platform.StartsWith("PS5")) ps5++;
             else if (a.Platform.StartsWith("PS4")) ps4++;
             famSet.Add(a.FamilyKey);
+            if (!PlatformOk(a, pf)) continue;
+            switch (a.Role)
+            {
+                case "Game": games++; break;
+                case "Patch": updates++; break;
+                case "DLC": dlcs++; break;
+                case "Image": images++; break;
+            }
         }
         var list = new List<GameItem>(all.Length);
         foreach (var g in all)
         {
-            if ((pf == "PS5" && !g.Platform.StartsWith("PS5")) ||
-                (pf == "PS4" && !g.Platform.StartsWith("PS4")))
+            if (!PlatformOk(g, pf)) continue;
+            bool catOk = category switch
+            {
+                "Games" => g.Role == "Game",
+                "Updates" => g.Role == "Patch",
+                "DLC" => g.Role == "DLC",
+                "Images" => g.Role == "Image",
+                _ => true,
+            };
+            if (!catOk) continue;
+            if (familyKey.Length > 0 && !string.Equals(g.FamilyKey, familyKey, StringComparison.OrdinalIgnoreCase))
                 continue;
             if (q.Length == 0 || g.SearchHay.Contains(q, StringComparison.Ordinal))
                 list.Add(g);
-        }
-        // Hide DLC/updates mode: collapse each family to its base Game(s).
-        // Clicking 🔗 sets Search = FamilyKey -> exact family view, which
-        // bypasses the collapse so updates/DLCs become visible.
-        if (hideExtras)
-        {
-            bool isFamilyView = q.Length > 0 &&
-                all.Any(a => string.Equals(a.FamilyKey.ToLowerInvariant(), q, StringComparison.Ordinal));
-            if (!isFamilyView)
-            {
-                var collapsed = new List<GameItem>();
-                foreach (var grp in list.GroupBy(g => g.FamilyKey))
-                {
-                    if (grp.Key.StartsWith("FILE:", StringComparison.Ordinal))
-                    {
-                        collapsed.AddRange(grp);
-                        continue;
-                    }
-                    var bases = grp.Where(g => g.Role == "Game").ToList();
-                    var images = grp.Where(g => g.Role == "Image").ToList();
-                    if (bases.Count > 0)
-                    {
-                        collapsed.AddRange(bases);
-                        collapsed.AddRange(images); // images stay visible next to their game
-                    }
-                    else
-                        collapsed.AddRange(grp); // DLC-only family: nothing to collapse to
-                }
-                list = collapsed;
-            }
         }
         IEnumerable<GameItem> MemberOrder(IEnumerable<GameItem> ms) => ms
             .OrderBy(g => RoleRank(g.Role))
@@ -1827,7 +1919,43 @@ public partial class LibraryView : UserControl
         foreach (var fam in orderedFams)
             foreach (var g in MemberOrder(fam))
                 ordered.Add(g);
-        return (ordered, (ps5, ps4, famSet.Count));
+        return (ordered, new LibraryCounts(ps5, ps4, famSet.Count, games, updates, dlcs, images));
+    }
+
+    /// <summary>DLC section: one folder row per game family that has DLC files.</summary>
+    private static List<DlcFolderItem> BuildDlcFolders(GameItem[] all, string q, string pf)
+    {
+        var folders = new List<DlcFolderItem>();
+        foreach (var grp in all.GroupBy(g => g.FamilyKey))
+        {
+            if (string.IsNullOrEmpty(grp.Key)) continue;
+            var members = grp.ToList();
+            var dlcs = members.Where(g => g.Role == "DLC" && PlatformOk(g, pf))
+                .OrderByDescending(g => g.SizeBytes).ThenBy(g => g.Title, StringComparer.OrdinalIgnoreCase).ToList();
+            if (dlcs.Count == 0) continue;
+            var bases = members.Where(g => g.Role == "Game" && PlatformOk(g, pf))
+                .OrderByDescending(g => g.SizeBytes).ThenBy(g => g.Title, StringComparer.OrdinalIgnoreCase).ToList();
+            var rep = bases.FirstOrDefault() ?? dlcs[0];
+            if (q.Length > 0 &&
+                !(rep.SearchHay.Contains(q, StringComparison.Ordinal)) &&
+                !dlcs.Any(d => d.SearchHay.Contains(q, StringComparison.Ordinal)))
+                continue;
+            long total = dlcs.Sum(d => d.SizeBytes);
+            int updCount = members.Count(g => g.Role == "Patch" && PlatformOk(g, pf));
+            string meta = $"{dlcs.Count} DLC • {Program.FormatSize(total)}" +
+                          (updCount > 0 ? $" • {updCount} update{(updCount == 1 ? "" : "s")}" : "");
+            folders.Add(new DlcFolderItem
+            {
+                FamilyKey = grp.Key,
+                Title = bases.Count > 0 ? bases[0].Title : $"DLC — {dlcs[0].Title}",
+                Meta = meta,
+                CountLabel = $"DLC {dlcs.Count}",
+                Cover = bases.FirstOrDefault()?.Cover ?? dlcs.FirstOrDefault(d => d.HasCover)?.Cover,
+                DlcCount = dlcs.Count,
+                UpdateCount = updCount,
+            });
+        }
+        return folders.OrderBy(f => f.Title, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     private void UpdateGamesLabel()
@@ -1840,15 +1968,44 @@ public partial class LibraryView : UserControl
         }
         // Counts come from the last background compute (cached) — no more
         // full passes over a huge _all on the UI thread per keystroke.
-        var (ps5, ps4, fams) = _countCache;
-        var sel = this.FindControl<ListBox>("GamesList").SelectedItems;
-        int selCount = sel?.Count ?? 0;
-        string scope = (_m.PlatformFilter ?? "All") switch
+        var c = _countCache;
+        string scope;
+        int selCount = 0;
+        if (_m.ShowDlcFolders)
         {
-            "PS5" => $"{_m.Games.Count} PS5 games",
-            "PS4" => $"{_m.Games.Count} PS4 games",
-            _ => $"{_m.Games.Count} games in {fams} families ({ps5} PS5 • {ps4} PS4)",
-        };
+            int n = _m.DlcFolders.Count;
+            int d = c.Dlcs;
+            scope = $"{n} {(n == 1 ? "game" : "games")} with DLC — {d} DLC file{(d == 1 ? "" : "s")}" +
+                    (_m.PlatformFilter is "PS5" or "PS4" ? $" • {_m.PlatformFilter}" : "");
+        }
+        else
+        {
+            var sel = this.FindControl<ListBox>("GamesList").SelectedItems;
+            selCount = sel?.Count ?? 0;
+            (string one, string many) = _category switch
+            {
+                "Games" => ("game", "games"),
+                "Updates" => ("update", "updates"),
+                "DLC" => ("DLC", "DLC"),
+                "Images" => ("image", "images"),
+                _ => ("item", "items"),
+            };
+            int n = _m.Games.Count;
+            string countLabel = $"{n} {(n == 1 ? one : many)}";
+            if (_familyFilterKey.Length > 0)
+            {
+                string title = string.IsNullOrWhiteSpace(_familyFilterTitle) ? _familyFilterKey : _familyFilterTitle;
+                scope = $"{title} — {countLabel}";
+            }
+            else if (_category == "All")
+            {
+                scope = $"{countLabel} in {c.Fams} families ({c.Ps5} PS5 • {c.Ps4} PS4)";
+            }
+            else
+            {
+                scope = countLabel + (_m.PlatformFilter is "PS5" or "PS4" ? $" • {_m.PlatformFilter}" : "");
+            }
+        }
         _m.GamesLabel = selCount > 0 ? $"{scope} • {selCount} selected" : scope;
     }
 

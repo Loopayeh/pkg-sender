@@ -35,6 +35,14 @@ public sealed class GameItem : ReactiveObject
     public int FamilyCount { get; set; }
     public bool HasFamily { get; set; }
     public string FamilyTip { get; set; } = "";
+    public int UpdateCount { get; set; }
+    public int DlcCount { get; set; }
+    public bool HasUpdates => UpdateCount > 0;
+    public bool HasDlcs => DlcCount > 0;
+    /// <summary>Direct shortcuts on base-game cards into the Updates/DLC sections.</summary>
+    public bool ShowFamilyLinks => Role == "Game" && (HasUpdates || HasDlcs);
+    public string UpdateLinkLabel => UpdateCount == 1 ? "Update 1" : $"Updates {UpdateCount}";
+    public string DlcLinkLabel => $"DLC {DlcCount}";
     /// <summary>Lowercased search haystack, built once (title+ids+file name).
     /// Filtering thousands of rows per keystroke must not re-lowercase.</summary>
     private string? _searchHay;
@@ -97,6 +105,22 @@ public sealed class QueueItem : ReactiveObject
     public bool CanPause => State is "queued" or "sending" or "copying";
 }
 
+/// <summary>One game folder in the DLC section (a base game and its DLC files).</summary>
+public sealed class DlcFolderItem
+{
+    public string FamilyKey { get; init; } = "";
+    public string Title { get; init; } = "";
+    public string Meta { get; init; } = "";
+    public string CountLabel { get; init; } = "";
+    public Bitmap? Cover { get; init; }
+    public bool HasCover => Cover != null;
+    public bool NoCover => Cover == null;
+    public int DlcCount { get; init; }
+    public int UpdateCount { get; init; }
+    public bool HasUpdates => UpdateCount > 0;
+    public string UpdateLinkLabel => $"Updates {UpdateCount}";
+}
+
 public sealed class LibraryViewModel : ReactiveObject
 {
     private string _psIp = "";
@@ -123,8 +147,17 @@ public sealed class LibraryViewModel : ReactiveObject
     private string _sortMode = "Name";
     public string SortMode { get => _sortMode; set => this.RaiseAndSetIfChanged(ref _sortMode, value); }
 
-    private bool _hideExtras;
-    public bool HideExtras { get => _hideExtras; set => this.RaiseAndSetIfChanged(ref _hideExtras, value); }
+    private string _category = "All";
+    public string Category { get => _category; set => this.RaiseAndSetIfChanged(ref _category, value); }
+
+    private bool _showDlcFolders;
+    public bool ShowDlcFolders { get => _showDlcFolders; set => this.RaiseAndSetIfChanged(ref _showDlcFolders, value); }
+
+    private bool _showDrill;
+    public bool ShowDrill { get => _showDrill; set => this.RaiseAndSetIfChanged(ref _showDrill, value); }
+
+    private string _drillLabel = "";
+    public string DrillLabel { get => _drillLabel; set => this.RaiseAndSetIfChanged(ref _drillLabel, value); }
 
     private bool _sequentialMode;
     public bool SequentialMode { get => _sequentialMode; set => this.RaiseAndSetIfChanged(ref _sequentialMode, value); }
@@ -157,6 +190,7 @@ public sealed class LibraryViewModel : ReactiveObject
     public string SpeedText { get => _speedText; set => this.RaiseAndSetIfChanged(ref _speedText, value); }
 
     public ObservableCollection<GameItem> Games { get; } = new();
+    public ObservableCollection<DlcFolderItem> DlcFolders { get; } = new();
     public ObservableCollection<QueueItem> Queue { get; } = new();
     public ObservableCollection<string> PcIps { get; } = new();
 }

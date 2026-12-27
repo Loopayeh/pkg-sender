@@ -138,9 +138,18 @@
           <Border Grid.Column="3" Width="1" Background="#17FFFFFF" Margin="4,4,12,4"/>
           <ComboBox Grid.Column="4" Name="PlatformBox" Width="110" Margin="0,0,8,0"/>
           <ComboBox Grid.Column="5" Name="SortBox" Width="132" Margin="0,0,8,0" ToolTip.Tip="Sort library"/>
-          <CheckBox Grid.Column="6" Content="Hide DLC/updates" IsChecked="{Binding HideExtras, Mode=TwoWay}"
-                    VerticalAlignment="Center" Foreground="#A1A1AA" FontSize="11.5"
-                    ToolTip.Tip="Show only base games — click 🔗×N on a card to see its updates/DLCs"/>
+          <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+            <Button Name="BtnCatAll" Content="All" Classes="ghost small" Padding="11,4" MinHeight="28"
+                    ToolTip.Tip="Show everything in the library"/>
+            <Button Name="BtnCatGames" Content="Games" Classes="ghost small" Padding="11,4" MinHeight="28"
+                    ToolTip.Tip="Base games only"/>
+            <Button Name="BtnCatUpdates" Content="Updates" Classes="ghost small" Padding="11,4" MinHeight="28"
+                    ToolTip.Tip="PS4/PS5 updates (patch packages)"/>
+            <Button Name="BtnCatDlc" Content="DLC" Classes="ghost small" Padding="11,4" MinHeight="28"
+                    ToolTip.Tip="DLC files grouped by game folder"/>
+            <Button Name="BtnCatImages" Content="Images" Classes="ghost small" Padding="11,4" MinHeight="28"
+                    ToolTip.Tip="Disc images (.exfat / .ffpkg / .ffpfsc)"/>
+          </StackPanel>
         </Grid>
         <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
           <TextBlock Grid.Column="0" VerticalAlignment="Center" Margin="2,0,14,0"
@@ -167,7 +176,7 @@
       <!-- library panel -->
       <Border Name="GamesPanel" Background="{StaticResource PanelBrush}" BorderBrush="#17FFFFFF"
               BorderThickness="1" CornerRadius="16" Padding="12" BoxShadow="0 18 44 0 #33000000">
-        <Grid RowDefinitions="Auto,Auto,*">
+        <Grid RowDefinitions="Auto,Auto,Auto,*">
           <Border Grid.Row="0" Name="FilterBanner" IsVisible="{Binding IsFiltering}"
                   Background="#27272A" BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="10"
                   Padding="10,7" Margin="0,0,0,10">
@@ -178,13 +187,26 @@
                       Margin="8,0,0,0" ToolTip.Tip="Clear the search — back to full library"/>
             </Grid>
           </Border>
-          <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="2,0,2,10">
+          <Border Grid.Row="1" Name="DrillBar" IsVisible="{Binding ShowDrill}"
+                  Background="#232326" BorderBrush="#24FFFFFF" BorderThickness="1" CornerRadius="10"
+                  Padding="8,6" Margin="0,0,0,8">
+            <Grid ColumnDefinitions="Auto,*">
+              <Button Grid.Column="0" Name="BtnDrillBack" Content="← Back" Classes="ghost small"
+                      Padding="9,3" MinHeight="26" FontSize="11" Margin="0,0,10,0"
+                      ToolTip.Tip="Back to all items in this section"/>
+              <TextBlock Grid.Column="1" Text="{Binding DrillLabel}" Foreground="#E4E4E7" FontSize="12"
+                         FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            </Grid>
+          </Border>
+          <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="2,0,2,10">
             <StackPanel Grid.Column="0" Spacing="2">
               <TextBlock Text="Library" FontSize="17" FontWeight="Bold" Foreground="#F4F4F5"/>
               <TextBlock Name="GamesLabel" Text="{Binding GamesLabel}" Foreground="#A1A1AA" FontSize="11.5"/>
             </StackPanel>
           </Grid>
-          <ListBox Grid.Row="2" Name="GamesList" ItemsSource="{Binding Games}" Background="Transparent"
+          <Grid Grid.Row="3">
+          <ListBox Name="GamesList" ItemsSource="{Binding Games}" Background="Transparent"
+                   IsVisible="{Binding !ShowDlcFolders}"
                    BorderThickness="0" SelectionMode="Multiple" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.ItemsPanel>
               <ItemsPanelTemplate>
@@ -212,6 +234,14 @@
                                TextTrimming="CharacterEllipsis" MaxLines="1" ToolTip.Tip="{Binding Title}"/>
                     <TextBlock Text="{Binding Meta}" FontSize="10.5" Foreground="#A1A1AA"
                                TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                    <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding ShowFamilyLinks}" Margin="0,0,0,1">
+                      <Button Name="CardUpdatesBtn" Content="{Binding UpdateLinkLabel}" IsVisible="{Binding HasUpdates}"
+                              Classes="ghost small" Padding="7,2" MinHeight="22" FontSize="9.5"
+                              ToolTip.Tip="Open this game's Updates section"/>
+                      <Button Name="CardDlcBtn" Content="{Binding DlcLinkLabel}" IsVisible="{Binding HasDlcs}"
+                              Classes="ghost small" Padding="7,2" MinHeight="22" FontSize="9.5"
+                              ToolTip.Tip="Open this game's DLC folder"/>
+                    </StackPanel>
                     <Grid ColumnDefinitions="*,Auto" Margin="0,1,0,0">
                       <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                         <Border Background="#F4F4F5" CornerRadius="6" Padding="6,2" IsVisible="{Binding IsPs5}">
@@ -244,6 +274,45 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
+          <ScrollViewer Name="DlcFoldersScroll" IsVisible="{Binding ShowDlcFolders}" VerticalScrollBarVisibility="Auto">
+            <ItemsControl Name="DlcFoldersList" ItemsSource="{Binding DlcFolders}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Button Name="OpenDlcFolderBtn" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                          Padding="0" Margin="4,2,4,8" Background="Transparent" BorderThickness="0"
+                          CornerRadius="12" ToolTip.Tip="Open this game's DLC folder">
+                    <Border Background="#232326" BorderBrush="#24FFFFFF" BorderThickness="1" CornerRadius="12" Padding="10">
+                      <Grid ColumnDefinitions="Auto,*,Auto">
+                        <Border Grid.Column="0" Width="52" Height="52" CornerRadius="10" ClipToBounds="True"
+                                Background="#141416" Margin="0,0,12,0">
+                          <Grid>
+                            <Image RenderOptions.BitmapInterpolationMode="HighQuality" Source="{Binding Cover}"
+                                   IsVisible="{Binding HasCover}" Stretch="UniformToFill"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <TextBlock Text="🎮" IsVisible="{Binding NoCover}" FontSize="22" Opacity="0.3"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          </Grid>
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                          <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" Foreground="#F4F4F5"
+                                     TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                          <TextBlock Text="{Binding Meta}" FontSize="11" Foreground="#A1A1AA"
+                                     TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="8,0,0,0">
+                          <Border Background="#D97854" CornerRadius="6" Padding="7,3" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding CountLabel}" FontSize="10" FontWeight="Bold" Foreground="#1A1208"/>
+                          </Border>
+                          <TextBlock Text="›" FontSize="22" Foreground="#71717A" VerticalAlignment="Center"/>
+                        </StackPanel>
+                      </Grid>
+                    </Border>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+          </Grid>
         </Grid>
       </Border>
 

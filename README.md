@@ -179,6 +179,7 @@ The important part is that both devices are on the same subnet (`255.255.255.0`)
 - Library: cover art, Title ID, version, size; filter PS5/PS4, sort name/size, search with in-bar clear (✕)
 - Add games three ways: **Scan drives…**, **+ Add folder**, or **drag & drop** files/folders onto the window
 - Family linking: updates and DLCs stay glued to their base game (exact Title ID — regions stay separate); 🔗 chip shows the family, click to filter, click again to go back
+- Section tabs **All / Games / Updates / DLC / Images**: the DLC tab shows one folder per game (cover, DLC count, size) and base-game cards link straight to their Updates and DLC sections
 - Send queue with per-file progress, pause, reorder, retry, clear-done (orphaned rows included)
 - Image copies with live progress, receiver-side pause, and real cancel (partial kept for resume)
 - Console browser page (PS5): logo header, 5-column grid, platform badges, details modal, install-all queue, copy progress with pause/cancel
