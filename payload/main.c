@@ -248,6 +248,10 @@ typedef struct pkg_metadata {
 	const char *icon_url;
 	uint32_t slot;
 	uint32_t is_playgo_enabled;
+	/* Sony reads the full 0x70-byte SceAppInstallMetaInfo (not just the
+	 * six pointers). Uninitialised stack in this tail is what makes the
+	 * PS5 refuse packages with 0x80B2116F - keep every byte zeroed. */
+	uint64_t reserved[7];
 } pkg_metadata_t;
 
 typedef struct pkg_info {
@@ -263,19 +267,30 @@ typedef struct playgo_info {
 	long unknown[810];
 } playgo_info_t;
 
+_Static_assert(sizeof(pkg_metadata_t) == 0x70, "MetaInfo must be 0x70 bytes");
+_Static_assert(sizeof(pkg_info_t) == 0x38, "SceAppInstallPkgInfo must be 0x38 bytes");
+_Static_assert(sizeof(playgo_info_t) == 0x2700, "PlayGoInfo must be 0x2700 bytes");
+
 /* ── Firmware + install identity (PS5 firmware 10/14+) ────────────────
- * On newer firmware AppInstUtil init/install must run under the SYSTEM
- * authid; running under the default ShellCore authid leaves Sony's installer
- * half-wedged (reject + watchdog kill). Switch the process once on FW 10+.
- * 14.xx also needs a receiver built with the current ps5-payload-sdk (the
- * old CRT dies silently on 14.10). */
-#define AUTHID_SYSTEM 0x4801000000000013ULL
+ * On newer firmware AppInstUtil init/install needs elevated ucred
+ * credentials (SYSTEM authid, full SCE caps, attrs bit 0x80); under the
+ * default WebKit/elfldr identity Sony's installer wedges or rejects
+ * preflight (0x80B22404 / 0x80B2116F). Switch once on FW 10+ and fall
+ * back to ShellCore/Debug authid if an install still hits an auth error.
+ * 14.xx also needs a receiver built with the current ps5-payload-sdk. */
+#define AUTHID_SYSTEM    0x4801000000000013ULL
+#define AUTHID_SHELLCORE 0x3800000000000010ULL
+#define AUTHID_DEBUG     0x4800000000010003ULL
 static volatile int g_fw_major = 0;
 static volatile uint32_t g_fw_code = 0;
 static volatile uint64_t g_auth_before = 0;
 static volatile uint64_t g_auth_after = 0;
-static volatile int g_auth_switch = 0; /* 0 not needed, 1 ok, -1 failed */
+static volatile int g_auth_switch = 0;  /* 0 not needed, 1 ok, -1 failed */
+static volatile int g_caps_switch = 0;  /* 0 not needed, 1 ok, -1 failed */
+static volatile int g_attrs_switch = 0; /* 0 not needed, 1 ok, -1 failed */
+static char g_fw_str[16] = "";
 static char g_fw_text[96] = "";
+static char g_auth_mode[24] = "default";
 
 static int
 detect_firmware_major(void)
@@ -286,20 +301,46 @@ detect_firmware_major(void)
 	char *end = NULL;
 	uint32_t code;
 
-	g_fw_code = (uint32_t)kernel_get_fw_version();
+	buf[0] = '\0';
 	if (sysctlbyname("kern.version", buf, &sz, NULL, 0) == 0) {
-		buf[sizeof(buf) - 1] = '\0';
+		buf[sz < sizeof(buf) ? sz : sizeof(buf) - 1] = '\0';
 		snprintf(g_fw_text, sizeof(g_fw_text), "%s", buf);
+	}
+	/* BCD-style code from the SDK: 0x14420000 -> 14.42, 0x14000000 -> 14.00 */
+	g_fw_code = (uint32_t)kernel_get_fw_version();
+	code = g_fw_code;
+	if (code) {
+		unsigned hi = (code >> 24) & 0xff;
+		unsigned lo = (code >> 16) & 0xff;
+		int major = (int)(((hi >> 4) & 0xf) * 10 + (hi & 0xf));
+		int minor = (int)(((lo >> 4) & 0xf) * 10 + (lo & 0xf));
+		if (major > 0 && major < 100 && minor >= 0 && minor < 100) {
+			snprintf(g_fw_str, sizeof(g_fw_str), "%d.%02d",
+			    major, minor);
+			return major;
+		}
+	}
+	if (buf[0]) {
 		p = strstr(buf, "releases/");
 		if (p) {
-			int v = 0;
+			int v = 0, m = 0;
 			p += 9;
 			while (*p >= '0' && *p <= '9') {
 				v = v * 10 + (*p - '0');
 				p++;
 			}
-			if (v > 0 && v < 100)
+			if (*p == '.') {
+				p++;
+				while (*p >= '0' && *p <= '9') {
+					m = m * 10 + (*p - '0');
+					p++;
+				}
+			}
+			if (v > 0 && v < 100) {
+				snprintf(g_fw_str, sizeof(g_fw_str), "%d.%02d",
+				    v, m);
 				return v;
+			}
 		}
 		/* Fallback: NN.NN token after the FreeBSD OS version. */
 		p = strstr(buf, "FreeBSD ");
@@ -315,8 +356,13 @@ detect_firmware_major(void)
 				long maj = strtol(p, &end, 10);
 				if (end && end[0] == '.' && end[1] >= '0' &&
 				    end[1] <= '9' && end[2] >= '0' &&
-				    end[2] <= '9' && maj > 0 && maj < 100)
+				    end[2] <= '9' && maj > 0 && maj < 100) {
+					int m = (end[1] - '0') * 10 +
+					    (end[2] - '0');
+					snprintf(g_fw_str, sizeof(g_fw_str),
+					    "%d.%02d", (int)maj, m);
 					return (int)maj;
+				}
 				if (end == p)
 					break;
 				p = end;
@@ -325,15 +371,48 @@ detect_firmware_major(void)
 			p++;
 		}
 	}
-	/* BCD-style code from the SDK: 0x14000000 -> 14.00, 0x13600000 -> 13.60 */
-	code = g_fw_code;
-	if (code) {
-		unsigned hi = (code >> 24) & 0xff;
-		int major = (int)(((hi >> 4) & 0xf) * 10 + (hi & 0xf));
-		if (major > 0 && major < 100)
-			return major;
-	}
 	return 0;
+}
+
+static int
+switch_authid(uint64_t target, const char *mode)
+{
+	pid_t pid = getpid();
+	int rc;
+
+	errno = 0;
+	rc = kernel_set_ucred_authid(pid, target);
+	if (rc == 0) {
+		uint64_t now = kernel_get_ucred_authid(pid);
+		int save_errno = errno;
+		g_auth_after = now;
+		if (now == target) {
+			snprintf(g_auth_mode, sizeof(g_auth_mode), "%s", mode);
+			slog("auth step: set_ucred_authid(%s) rc=0 errno=%d after=0x%016llX verify=OK",
+			    mode, save_errno, (unsigned long long)now);
+			return 0;
+		}
+		slog("auth step: set_ucred_authid(%s) rc=0 errno=%d after=0x%016llX verify=FAILED",
+		    mode, save_errno, (unsigned long long)now);
+	} else {
+		slog("auth step FAILED: set_ucred_authid(%s) rc=%d errno=%d",
+		    mode, rc, errno);
+	}
+	return -1;
+}
+
+/* Return to the startup identity after a temporary ShellCore/Debug retry.
+ * Staying on ShellCore from a non-ShellCore pid can trip watchdog/restart
+ * on some firmwares, so fallback authids are per-call only. */
+static void
+restore_authid(uint64_t saved)
+{
+	if (saved == 0 || g_auth_after == saved)
+		return;
+	switch_authid(saved,
+	    saved == AUTHID_SYSTEM ? "system" :
+	    saved == AUTHID_SHELLCORE ? "shellcore" :
+	    saved == AUTHID_DEBUG ? "debug" : "restored");
 }
 
 static void
@@ -341,10 +420,13 @@ prepare_installer_identity(void)
 {
 	pid_t pid = getpid();
 	uint64_t cur;
+	uint8_t full_caps[16];
+	uint8_t attrs[32];
 	int rc;
 
 	g_fw_major = detect_firmware_major();
-	slog("fw_major=%d fw_code=0x%08X", g_fw_major, (unsigned)g_fw_code);
+	slog("fw_major=%d fw_str=%s fw_code=0x%08X", g_fw_major, g_fw_str,
+	    (unsigned)g_fw_code);
 	if (g_fw_major < 10) {
 		slog("auth: fw < 10 - SYSTEM switch not needed");
 		return;
@@ -356,28 +438,37 @@ prepare_installer_identity(void)
 	    cur == AUTHID_SYSTEM ? "(SYSTEM)" : "(not SYSTEM)");
 	if (cur == AUTHID_SYSTEM) {
 		g_auth_switch = 1;
+		snprintf(g_auth_mode, sizeof(g_auth_mode), "system");
 		slog("auth: already SYSTEM");
-		return;
-	}
-	if (cur == 0) {
+	} else if (cur == 0) {
 		g_auth_switch = -1;
 		slog("auth FAILED: authid read returned 0 - switch not attempted");
-		return;
-	}
-	errno = 0;
-	rc = kernel_set_ucred_authid(pid, AUTHID_SYSTEM);
-	if (rc == 0) {
-		uint64_t now = kernel_get_ucred_authid(pid);
-		int save_errno = errno;
-		g_auth_after = now;
-		g_auth_switch = (now == AUTHID_SYSTEM) ? 1 : -1;
-		slog("auth step: kernel_set_ucred_authid(SYSTEM) rc=0 errno=%d after=0x%016llX verify=%s",
-		    save_errno, (unsigned long long)now,
-		    g_auth_switch == 1 ? "OK" : "FAILED");
+	} else if (switch_authid(AUTHID_SYSTEM, "system") == 0) {
+		g_auth_switch = 1;
 	} else {
 		g_auth_switch = -1;
-		slog("auth step FAILED: kernel_set_ucred_authid(SYSTEM) rc=%d errno=%d",
-		    rc, errno);
+	}
+
+	memset(full_caps, 0xff, sizeof(full_caps));
+	rc = kernel_set_ucred_caps(pid, full_caps);
+	g_caps_switch = (rc == 0) ? 1 : -1;
+	slog("caps step: kernel_set_ucred_caps rc=%d (%s)", rc,
+	    g_caps_switch == 1 ? "OK" : "FAILED");
+
+	memset(attrs, 0, sizeof(attrs));
+	rc = kernel_get_ucred_attrs(pid, attrs);
+	if (rc == 0) {
+		/* SDK 0.42+ copies the full 32-byte cr_sceAttr array from
+		 * authinfo + 0x80. The ptrace/system bit (the old 0x80 value
+		 * written at authinfo + 0x83) is attrs[3], NOT attrs[0]. */
+		attrs[3] |= 0x80;
+		rc = kernel_set_ucred_attrs(pid, attrs);
+		g_attrs_switch = (rc == 0) ? 1 : -1;
+		slog("attrs step: kernel_set_ucred_attrs rc=%d (%s)", rc,
+		    g_attrs_switch == 1 ? "OK" : "FAILED");
+	} else {
+		g_attrs_switch = -1;
+		slog("attrs step FAILED: kernel_get_ucred_attrs rc=%d", rc);
 	}
 }
 
@@ -453,6 +544,20 @@ installer_init(void)
 	rc = p_init();
 	slog("installer: sceAppInstUtilInitialize rc=%d (0x%08X)", rc,
 	    (unsigned)rc);
+	if (rc != 0 && g_fw_major >= 10) {
+		uint64_t saved = g_auth_after;
+
+		if (saved != AUTHID_SHELLCORE &&
+		    switch_authid(AUTHID_SHELLCORE, "shellcore") == 0) {
+			int rc2 = p_init();
+			slog("installer: retry init under shellcore rc=%d (0x%08X)",
+			    rc2, (unsigned)rc2);
+			if (rc2 == 0)
+				rc = 0;
+		}
+		/* Per-call fallback only: return to the startup authid. */
+		restore_authid(saved);
+	}
 	g_init_rc = rc;
 	if (rc == 0)
 		g_inst_ready = 1;
@@ -471,7 +576,7 @@ installer_init(void)
 #ifndef TEST_ONLY
 #define LAUNCHER_TID "PKGS12800"
 /* bump on every behavior change; the page shows receiver vs page tags */
-#define RECEIVER_BUILD "20261227-02"
+#define RECEIVER_BUILD "20261227-03"
 
 __asm__(
 ".section .rodata\n"
@@ -626,7 +731,7 @@ launcher_start(void)
 #endif /* TEST_ONLY */
 #ifdef TEST_ONLY
 /* TEST_ONLY has no launcher block above, but still reports a build tag */
-#define RECEIVER_BUILD "20261227-02-TEST"
+#define RECEIVER_BUILD "20261227-03-TEST"
 #endif
 
 /* install runs on a detached worker so a slow/hanging SCE call can
@@ -705,7 +810,10 @@ queue_install(const char *url, const char *name, const char *icon)
 		snprintf(job->icon, sizeof(job->icon), "%s", icon);
 	else
 		job->icon[0] = '\0';
+	/* -998 = worker running; /api/version reports the final rc once done. */
+	g_last_install_rc = -998;
 	if (pthread_create(&tid, NULL, install_worker, job) != 0) {
+		g_last_install_rc = -1;
 		free(job);
 		return -1;
 	}
@@ -714,14 +822,27 @@ queue_install(const char *url, const char *name, const char *icon)
 #endif
 }
 
+static int
+auth_retryable(int rc)
+{
+	unsigned u = (unsigned)rc;
+
+	return u == 0x80B22404U || u == 0x80B2116FU ||
+	    u == 0x80020001U || u == 0x8002000DU;
+}
+
 /* returns 0 on success, SCE error code otherwise */
 static int
 installer_install(const char *path, const char *want_name,
                   const char *want_icon,
                   char *name_out, size_t name_sz)
 {
-	char local[URL_MAX + 32];
-	const char *uri = path;
+	/* Sony may read MetaInfo strings after InstallByPackage returns, so
+	 * they must outlive this call: persistent buffers (the lock below
+	 * serialises their use). */
+	static char s_uri[URL_MAX + 32];
+	static char s_name[256];
+	static char s_icon[1024];
 	const char *base;
 	pkg_metadata_t meta;
 	pkg_info_t info;
@@ -731,13 +852,20 @@ installer_install(const char *path, const char *want_name,
 	if (!path || !*path)
 		return -1;
 
-	if (!strncmp(path, "/data/", 6)) {
-		snprintf(local, sizeof(local), "/user%s", path);
-		uri = local;
+	rc = installer_init();
+	if (rc) {
+		g_last_install_rc = rc;
+		return rc;
 	}
 
-	base = strrchr(uri, '/');
-	base = base ? base + 1 : uri;
+	pthread_mutex_lock(&g_inst_lock);
+	if (!strncmp(path, "/data/", 6))
+		snprintf(s_uri, sizeof(s_uri), "/user%s", path);
+	else
+		snprintf(s_uri, sizeof(s_uri), "%s", path);
+
+	base = strrchr(s_uri, '/');
+	base = base ? base + 1 : s_uri;
 	if (want_name && *want_name) {
 		/* Sender told us the real game title: use it for the toast
 		 * and for content_name shown by the console during install. */
@@ -760,27 +888,49 @@ installer_install(const char *path, const char *want_name,
 			snprintf(name_out, name_sz, "%s", "PKG Sender Package");
 	}
 	}
+	snprintf(s_name, sizeof(s_name), "%s", name_out);
+	snprintf(s_icon, sizeof(s_icon), "%s",
+	    (want_icon && *want_icon) ? want_icon : "");
 
 	memset(&meta, 0, sizeof(meta));
 	memset(&info, 0, sizeof(info));
 	memset(&playgo, 0, sizeof(playgo));
-	meta.uri = uri;
+	meta.uri = s_uri;
 	meta.ex_uri = "";
 	meta.playgo_scenario_id = "";
 	meta.content_id = "";
-	meta.content_name = name_out;
+	meta.content_name = s_name;
 	/* Sender passes the cover URL it serves (/icon/..): the console
 	 * fetches it itself for the download list. Empty = no cover. */
-	meta.icon_url = (want_icon && *want_icon) ? want_icon : "";
+	meta.icon_url = s_icon;
 	meta.slot = 0;
 	meta.is_playgo_enabled = 0;
 
-	rc = installer_init();
-	if (rc)
-		return rc;
-
-	pthread_mutex_lock(&g_inst_lock);
 	rc = p_install(&meta, &info, &playgo);
+	if (rc != 0 && g_fw_major >= 10 && auth_retryable(rc)) {
+		uint64_t saved = g_auth_after;
+
+		slog("installer: install rc=0x%08X (%u), trying fallback authid",
+		    (unsigned)rc, (unsigned)rc);
+		if (saved != AUTHID_SHELLCORE &&
+		    switch_authid(AUTHID_SHELLCORE, "shellcore") == 0) {
+			memset(&info, 0, sizeof(info));
+			memset(&playgo, 0, sizeof(playgo));
+			rc = p_install(&meta, &info, &playgo);
+			slog("installer: retry under shellcore rc=0x%08X",
+			    (unsigned)rc);
+		}
+		if (rc != 0 && auth_retryable(rc) && saved != AUTHID_DEBUG &&
+		    switch_authid(AUTHID_DEBUG, "debug") == 0) {
+			memset(&info, 0, sizeof(info));
+			memset(&playgo, 0, sizeof(playgo));
+			rc = p_install(&meta, &info, &playgo);
+			slog("installer: retry under debug rc=0x%08X",
+			    (unsigned)rc);
+		}
+		/* Per-call fallback only: never stay on ShellCore/Debug. */
+		restore_authid(saved);
+	}
 	pthread_mutex_unlock(&g_inst_lock);
 	g_last_install_rc = rc;
 	return rc;
@@ -2397,19 +2547,23 @@ handle_client(int fd)
 		send_json(fd, "{\"ok\":true,\"cancelled\":true}");
 	} else if (!strcmp(method, "GET") &&
 	           !strncmp(path, "/api/version", 12)) {
-		char out[640], fwesc[192];
+		char out[768], fwesc[192];
 		json_escape(g_fw_text, fwesc, sizeof(fwesc));
 		snprintf(out, sizeof(out),
 		    "{\"build\":\"" RECEIVER_BUILD "\",\"fw\":%d,"
-		    "\"fw_code\":\"0x%08X\",\"kern\":\"%s\","
+		    "\"fw_str\":\"%s\",\"fw_code\":\"0x%08X\",\"kern\":\"%s\","
 		    "\"auth_before\":\"0x%016llX\","
 		    "\"auth_after\":\"0x%016llX\","
-		    "\"auth_switched\":%d,\"init_rc\":%d,"
+		    "\"auth_mode\":\"%s\","
+		    "\"auth_switched\":%d,\"caps_switched\":%d,"
+		    "\"attrs_switched\":%d,\"init_rc\":%d,"
 		    "\"installer_ready\":%d,\"last_install_rc\":%d}",
-		    (int)g_fw_major, (unsigned)g_fw_code, fwesc,
+		    (int)g_fw_major, g_fw_str, (unsigned)g_fw_code, fwesc,
 		    (unsigned long long)g_auth_before,
 		    (unsigned long long)g_auth_after,
-		    (int)g_auth_switch, (int)g_init_rc,
+		    g_auth_mode,
+		    (int)g_auth_switch, (int)g_caps_switch,
+		    (int)g_attrs_switch, (int)g_init_rc,
 		    (int)g_inst_ready, (int)g_last_install_rc);
 		send_json(fd, out);
 	} else if (!strcmp(method, "GET") &&
