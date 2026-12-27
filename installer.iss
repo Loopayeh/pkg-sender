@@ -1,5 +1,5 @@
 ; PKG Sender installer — per-user, no admin needed. Mirrors pkg-viewer/installer.iss.
-#define AppVer "1.3.2"
+#define AppVer "1.3.3"
 
 [Setup]
 AppName=PKG Sender

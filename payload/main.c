@@ -291,6 +291,15 @@ static volatile int g_attrs_switch = 0; /* 0 not needed, 1 ok, -1 failed */
 static char g_fw_str[16] = "";
 static char g_fw_text[96] = "";
 static char g_auth_mode[24] = "default";
+/* Startup ucred snapshot: restored after every temporary elevation so the
+ * idle receiver never keeps SYSTEM/caps/attrs. Staying elevated made games
+ * hang at launch until a console restart (observed on FW 12.xx). */
+static uint64_t g_orig_authid = 0;
+static uint8_t g_orig_caps[16];
+static uint8_t g_orig_attrs[32];
+static int g_have_orig_caps = 0;
+static int g_have_orig_attrs = 0;
+static int g_elevated = 0;
 
 static int
 detect_firmware_major(void)
@@ -401,75 +410,113 @@ switch_authid(uint64_t target, const char *mode)
 	return -1;
 }
 
-/* Return to the startup identity after a temporary ShellCore/Debug retry.
- * Staying on ShellCore from a non-ShellCore pid can trip watchdog/restart
- * on some firmwares, so fallback authids are per-call only. */
-static void
-restore_authid(uint64_t saved)
+/* Apply the elevated identity only for the duration of AppInstUtil calls
+ * (caller must hold g_inst_lock). */
+static int
+elevate_begin(const char *why)
 {
-	if (saved == 0 || g_auth_after == saved)
+	pid_t pid = getpid();
+	uint8_t caps[16];
+	uint8_t attrs[32];
+	int rc;
+
+	if (g_fw_major < 10)
+		return 0;
+	if (g_orig_authid == 0) {
+		slog("elevate(%s): skipped - original authid unreadable", why);
+		return -1;
+	}
+	memset(caps, 0xff, sizeof(caps));
+	rc = kernel_set_ucred_caps(pid, caps);
+	g_caps_switch = (rc == 0) ? 1 : -1;
+	if (rc != 0)
+		slog("elevate(%s): set caps rc=%d", why, rc);
+
+	/* SDK 0.42+ copies the full 32-byte cr_sceAttr array from
+	 * authinfo + 0x80. The ptrace/system bit (old 0x80 value at
+	 * +0x83) is attrs[3]. */
+	if (g_have_orig_attrs)
+		memcpy(attrs, g_orig_attrs, sizeof(attrs));
+	else
+		memset(attrs, 0, sizeof(attrs));
+	attrs[3] |= 0x80;
+	rc = kernel_set_ucred_attrs(pid, attrs);
+	g_attrs_switch = (rc == 0) ? 1 : -1;
+	if (rc != 0)
+		slog("elevate(%s): set attrs rc=%d", why, rc);
+
+	g_elevated = 1;
+	rc = switch_authid(AUTHID_SYSTEM, "system-temp");
+	if (rc != 0) {
+		slog("elevate(%s): SYSTEM switch failed", why);
+		return -1;
+	}
+	g_auth_switch = 1;
+	return 0;
+}
+
+static void
+elevate_end(const char *why)
+{
+	pid_t pid = getpid();
+	int rc;
+
+	if (!g_elevated)
 		return;
-	switch_authid(saved,
-	    saved == AUTHID_SYSTEM ? "system" :
-	    saved == AUTHID_SHELLCORE ? "shellcore" :
-	    saved == AUTHID_DEBUG ? "debug" : "restored");
+	g_elevated = 0;
+	if (g_orig_authid != 0 && kernel_get_ucred_authid(pid) != g_orig_authid) {
+		rc = kernel_set_ucred_authid(pid, g_orig_authid);
+		if (rc != 0)
+			slog("restore(%s): authid rc=%d", why, rc);
+	}
+	if (g_have_orig_caps) {
+		rc = kernel_set_ucred_caps(pid, g_orig_caps);
+		if (rc != 0)
+			slog("restore(%s): caps rc=%d", why, rc);
+	}
+	if (g_have_orig_attrs) {
+		rc = kernel_set_ucred_attrs(pid, g_orig_attrs);
+		if (rc != 0)
+			slog("restore(%s): attrs rc=%d", why, rc);
+	}
+	g_auth_after = kernel_get_ucred_authid(pid);
+	g_auth_switch = (g_orig_authid == AUTHID_SYSTEM) ? 1 : 0;
+	snprintf(g_auth_mode, sizeof(g_auth_mode), "%s", "default");
+	slog("restore(%s): authid=0x%016llX (idle default)", why,
+	    (unsigned long long)g_auth_after);
 }
 
 static void
 prepare_installer_identity(void)
 {
 	pid_t pid = getpid();
-	uint64_t cur;
-	uint8_t full_caps[16];
-	uint8_t attrs[32];
-	int rc;
 
 	g_fw_major = detect_firmware_major();
 	slog("fw_major=%d fw_str=%s fw_code=0x%08X", g_fw_major, g_fw_str,
 	    (unsigned)g_fw_code);
-	if (g_fw_major < 10) {
-		slog("auth: fw < 10 - SYSTEM switch not needed");
-		return;
-	}
-	cur = kernel_get_ucred_authid(pid);
-	g_auth_before = cur;
-	g_auth_after = cur;
-	slog("auth_before=0x%016llX %s", (unsigned long long)cur,
-	    cur == AUTHID_SYSTEM ? "(SYSTEM)" : "(not SYSTEM)");
-	if (cur == AUTHID_SYSTEM) {
-		g_auth_switch = 1;
-		snprintf(g_auth_mode, sizeof(g_auth_mode), "system");
-		slog("auth: already SYSTEM");
-	} else if (cur == 0) {
-		g_auth_switch = -1;
-		slog("auth FAILED: authid read returned 0 - switch not attempted");
-	} else if (switch_authid(AUTHID_SYSTEM, "system") == 0) {
-		g_auth_switch = 1;
-	} else {
-		g_auth_switch = -1;
-	}
 
-	memset(full_caps, 0xff, sizeof(full_caps));
-	rc = kernel_set_ucred_caps(pid, full_caps);
-	g_caps_switch = (rc == 0) ? 1 : -1;
-	slog("caps step: kernel_set_ucred_caps rc=%d (%s)", rc,
-	    g_caps_switch == 1 ? "OK" : "FAILED");
-
-	memset(attrs, 0, sizeof(attrs));
-	rc = kernel_get_ucred_attrs(pid, attrs);
-	if (rc == 0) {
-		/* SDK 0.42+ copies the full 32-byte cr_sceAttr array from
-		 * authinfo + 0x80. The ptrace/system bit (the old 0x80 value
-		 * written at authinfo + 0x83) is attrs[3], NOT attrs[0]. */
-		attrs[3] |= 0x80;
-		rc = kernel_set_ucred_attrs(pid, attrs);
-		g_attrs_switch = (rc == 0) ? 1 : -1;
-		slog("attrs step: kernel_set_ucred_attrs rc=%d (%s)", rc,
-		    g_attrs_switch == 1 ? "OK" : "FAILED");
-	} else {
-		g_attrs_switch = -1;
-		slog("attrs step FAILED: kernel_get_ucred_attrs rc=%d", rc);
-	}
+	/* Snapshot only - nothing is changed here. The receiver must stay
+	 * on its loader identity while idle; SYSTEM/caps/attrs are applied
+	 * per AppInstUtil call and restored immediately afterwards. */
+	g_orig_authid = kernel_get_ucred_authid(pid);
+	g_auth_before = g_orig_authid;
+	g_auth_after = g_orig_authid;
+	g_auth_switch = (g_orig_authid == AUTHID_SYSTEM) ? 1 : 0;
+	snprintf(g_auth_mode, sizeof(g_auth_mode), "%s", "default");
+	memset(g_orig_caps, 0, sizeof(g_orig_caps));
+	memset(g_orig_attrs, 0, sizeof(g_orig_attrs));
+	g_have_orig_caps = (kernel_get_ucred_caps(pid, g_orig_caps) == 0);
+	g_have_orig_attrs = (kernel_get_ucred_attrs(pid, g_orig_attrs) == 0);
+	slog("auth_before=0x%016llX %s (idle identity kept)",
+	    (unsigned long long)g_orig_authid,
+	    g_orig_authid == AUTHID_SYSTEM ? "(SYSTEM)" : "(not SYSTEM)");
+	slog("ucred snapshot: caps=%s attrs=%s",
+	    g_have_orig_caps ? "OK" : "FAILED",
+	    g_have_orig_attrs ? "OK" : "FAILED");
+	if (g_fw_major < 10)
+		slog("auth: fw < 10 - no per-call elevation needed");
+	else
+		slog("auth: fw >= 10 - SYSTEM/caps/attrs only around AppInstUtil calls");
 }
 
 /* AppInstUtil is resolved at runtime (dlopen), NOT linked: linking it
@@ -541,23 +588,28 @@ installer_init(void)
 		}
 	}
 	slog("installer: calling sceAppInstUtilInitialize ...");
+	elevate_begin("init");
 	rc = p_init();
 	slog("installer: sceAppInstUtilInitialize rc=%d (0x%08X)", rc,
 	    (unsigned)rc);
 	if (rc != 0 && g_fw_major >= 10) {
-		uint64_t saved = g_auth_after;
-
-		if (saved != AUTHID_SHELLCORE &&
-		    switch_authid(AUTHID_SHELLCORE, "shellcore") == 0) {
+		if (switch_authid(AUTHID_SHELLCORE, "shellcore-temp") == 0) {
 			int rc2 = p_init();
 			slog("installer: retry init under shellcore rc=%d (0x%08X)",
 			    rc2, (unsigned)rc2);
 			if (rc2 == 0)
 				rc = 0;
 		}
-		/* Per-call fallback only: return to the startup authid. */
-		restore_authid(saved);
+		if (rc != 0 && g_elevated &&
+		    switch_authid(AUTHID_DEBUG, "debug-temp") == 0) {
+			int rc3 = p_init();
+			slog("installer: retry init under debug rc=%d (0x%08X)",
+			    rc3, (unsigned)rc3);
+			if (rc3 == 0)
+				rc = 0;
+		}
 	}
+	elevate_end("init");
 	g_init_rc = rc;
 	if (rc == 0)
 		g_inst_ready = 1;
@@ -576,7 +628,7 @@ installer_init(void)
 #ifndef TEST_ONLY
 #define LAUNCHER_TID "PKGS12800"
 /* bump on every behavior change; the page shows receiver vs page tags */
-#define RECEIVER_BUILD "20261227-03"
+#define RECEIVER_BUILD "20261227-05"
 
 __asm__(
 ".section .rodata\n"
@@ -697,7 +749,9 @@ launcher_install_if_needed(void)
 	}
 	slog("launcher: calling sceAppInstUtilAppInstallTitleDir ...");
 	pthread_mutex_lock(&g_inst_lock);
+	elevate_begin("launcher");
 	rc = p_titledir(LAUNCHER_TID, "/user/app/", NULL);
+	elevate_end("launcher");
 	pthread_mutex_unlock(&g_inst_lock);
 	slog("launcher: sceAppInstUtilAppInstallTitleDir rc=%d (0x%08X)", rc,
 	    (unsigned)rc);
@@ -731,7 +785,7 @@ launcher_start(void)
 #endif /* TEST_ONLY */
 #ifdef TEST_ONLY
 /* TEST_ONLY has no launcher block above, but still reports a build tag */
-#define RECEIVER_BUILD "20261227-03-TEST"
+#define RECEIVER_BUILD "20261227-05-TEST"
 #endif
 
 /* install runs on a detached worker so a slow/hanging SCE call can
@@ -827,8 +881,7 @@ auth_retryable(int rc)
 {
 	unsigned u = (unsigned)rc;
 
-	return u == 0x80B22404U || u == 0x80B2116FU ||
-	    u == 0x80020001U || u == 0x8002000DU;
+	return u == 0x80B22404U || u == 0x80020001U || u == 0x8002000DU;
 }
 
 /* returns 0 on success, SCE error code otherwise */
@@ -906,31 +959,28 @@ installer_install(const char *path, const char *want_name,
 	meta.slot = 0;
 	meta.is_playgo_enabled = 0;
 
+	elevate_begin("install");
 	rc = p_install(&meta, &info, &playgo);
 	if (rc != 0 && g_fw_major >= 10 && auth_retryable(rc)) {
-		uint64_t saved = g_auth_after;
-
 		slog("installer: install rc=0x%08X (%u), trying fallback authid",
 		    (unsigned)rc, (unsigned)rc);
-		if (saved != AUTHID_SHELLCORE &&
-		    switch_authid(AUTHID_SHELLCORE, "shellcore") == 0) {
+		if (switch_authid(AUTHID_SHELLCORE, "shellcore-temp") == 0) {
 			memset(&info, 0, sizeof(info));
 			memset(&playgo, 0, sizeof(playgo));
 			rc = p_install(&meta, &info, &playgo);
 			slog("installer: retry under shellcore rc=0x%08X",
 			    (unsigned)rc);
 		}
-		if (rc != 0 && auth_retryable(rc) && saved != AUTHID_DEBUG &&
-		    switch_authid(AUTHID_DEBUG, "debug") == 0) {
+		if (rc != 0 && auth_retryable(rc) && g_elevated &&
+		    switch_authid(AUTHID_DEBUG, "debug-temp") == 0) {
 			memset(&info, 0, sizeof(info));
 			memset(&playgo, 0, sizeof(playgo));
 			rc = p_install(&meta, &info, &playgo);
 			slog("installer: retry under debug rc=0x%08X",
 			    (unsigned)rc);
 		}
-		/* Per-call fallback only: never stay on ShellCore/Debug. */
-		restore_authid(saved);
 	}
+	elevate_end("install");
 	pthread_mutex_unlock(&g_inst_lock);
 	g_last_install_rc = rc;
 	return rc;
