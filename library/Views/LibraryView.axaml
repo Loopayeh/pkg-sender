@@ -129,16 +129,18 @@
     <!-- toolbar -->
     <Border Grid.Row="2" Name="ToolbarBar" Background="Transparent" Padding="18,10,18,4">
       <Grid RowDefinitions="Auto,Auto" RowSpacing="8">
-        <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+        <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
           <Button Grid.Column="0" Content="Scan drives…" Name="BtnAddDrive" MinWidth="118" Margin="0,0,8,0"
                   ToolTip.Tip="Pick drive(s) to search for PKG files"/>
           <Button Grid.Column="1" Content="+ Add folder" Name="BtnAddFolder" Classes="ghost" Margin="0,0,8,0"/>
           <Button Grid.Column="2" Content="Scan" Name="BtnScan" Classes="ghost" Margin="0,0,8,0"
                   ToolTip.Tip="Scan added folders only (drives: Scan drives…)"/>
-          <Border Grid.Column="3" Width="1" Background="#17FFFFFF" Margin="4,4,12,4"/>
-          <ComboBox Grid.Column="4" Name="PlatformBox" Width="110" Margin="0,0,8,0"/>
-          <ComboBox Grid.Column="5" Name="SortBox" Width="132" Margin="0,0,8,0" ToolTip.Tip="Sort library"/>
-          <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+          <Button Grid.Column="3" Content="Clear library" Name="BtnClearLibrary" Classes="ghost" Margin="0,0,8,0"
+                  ToolTip.Tip="Remove every cached game and scan folder/drive for a fresh start (files on disk are untouched, queue keeps running)"/>
+          <Border Grid.Column="4" Width="1" Background="#17FFFFFF" Margin="4,4,12,4"/>
+          <ComboBox Grid.Column="5" Name="PlatformBox" Width="110" Margin="0,0,8,0"/>
+          <ComboBox Grid.Column="6" Name="SortBox" Width="132" Margin="0,0,8,0" ToolTip.Tip="Sort library"/>
+          <StackPanel Grid.Column="7" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
             <Button Name="BtnCatAll" Content="All" Classes="ghost small" Padding="11,4" MinHeight="28"
                     ToolTip.Tip="Show everything in the library"/>
             <Button Name="BtnCatGames" Content="Games" Classes="ghost small" Padding="11,4" MinHeight="28"

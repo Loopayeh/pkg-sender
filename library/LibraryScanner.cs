@@ -49,6 +49,20 @@ public static class LibraryScanner
         }
     }
 
+    /// <summary>Fresh start: drop cached games + scan roots. Files on disk are untouched.</summary>
+    public static void ClearCache(string? cachePath = null)
+    {
+        try
+        {
+            string path = cachePath ?? CachePath;
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch
+        {
+        }
+    }
+
     private static Dictionary<string, CachedGame> LoadCacheGames()
     {
         try

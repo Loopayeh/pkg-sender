@@ -241,6 +241,7 @@ public partial class LibraryView : UserControl
         }
         this.FindControl<Button>("BtnAddDrive").Click += async (_, _) => await AddDriveAsync();
         this.FindControl<Button>("BtnScan").Click += async (_, _) => await ScanFoldersAsync();
+        this.FindControl<Button>("BtnClearLibrary").Click += async (_, _) => await ClearLibraryAsync();
         this.FindControl<Button>("BtnSend").Click += (_, _) => EnqueuePkgs();
         this.FindControl<Button>("BtnCopy").Click += async (_, _) => await CopyImagesAsync();
         this.FindControl<Button>("BtnAbout").Click += async (_, _) =>
@@ -1469,9 +1470,69 @@ public partial class LibraryView : UserControl
     }
 
     /// <summary>
+    /// Fresh start (issue #21): drop every cached game AND all scan roots.
+    /// Files on disk are untouched; the send queue keeps running - only the
+    /// library view + cache are wiped.
+    /// </summary>
+    private async Task ClearLibraryAsync()
+    {
+        var owner = Top as Window;
+        if (owner == null)
+            return;
+        if (_m.IsBusy)
+        {
+            _m.Status = "Wait for the current scan to finish before clearing the library.";
+            return;
+        }
+        int entries = _all.Count;
+        if (entries == 0 && _roots.Count == 0)
+        {
+            _m.Status = "Library is already empty - use Scan drives. or + Add folder to build it.";
+            return;
+        }
+        var folders = _roots.Where(r => !IsDriveRoot(r)).ToList();
+        var drives = _roots.Where(IsDriveRoot).ToList();
+        string rootsText = folders.Count == 0 && drives.Count == 0
+            ? "no scan folders or drives"
+            : $"{folders.Count} folder(s) / {drives.Count} drive(s)";
+        var dlg = new ConfirmDialog(
+            "Clear library",
+            "Clear the library for a fresh start?",
+            $"Removes all {entries} cached entr{(entries == 1 ? "y" : "ies")} and {rootsText} from the list.\n" +
+            "Files on disk are untouched and the send queue keeps running.\n" +
+            "Rebuild the list later with Add folder or Scan drives.",
+            "Clear library");
+        await dlg.ShowDialog(owner);
+        if (!dlg.Confirmed)
+            return;
+
+        _searchTimer.Stop();
+        _roots.Clear();
+        _all.Clear();
+        _ctxGame = null;
+        _ctxPicked.Clear();
+        _ctxRow = null;
+        _category = "All";
+        _familyFilterKey = "";
+        _familyFilterTitle = "";
+        LibraryScanner.ClearCache();
+        _m.Search = "";
+        _m.ShowDrill = false;
+        _m.ShowDlcFolders = false;
+        _m.DlcFolders.Clear();
+        BumpLibraryVersion();
+        var platformBox = this.FindControl<ComboBox>("PlatformBox");
+        if (platformBox != null)
+            platformBox.SelectedIndex = 0; // back to All platforms
+        UpdateCategoryUi();
+        ImmediateFilter();
+        _m.Status = "Library cleared - add a folder or scan drives for a fresh start.";
+    }
+
+    /// <summary>
     /// Scan an explicit root set. merge=false replaces the list (Scan
     /// button); merge=true upserts by path (drives/folders added later).
-    /// PKG files only — images/folders stay out of the list.
+    /// PKG files only - images/folders stay out of the list.
     /// </summary>
     private async Task ScanAsync(List<string> roots, bool merge)
     {
