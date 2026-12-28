@@ -321,7 +321,10 @@ public static class PkgReader
                 }
                 var names = new Dictionary<uint, string>();
                 var nt = raw.FirstOrDefault(e => e.Id == 0x0200);
-                if (nt.DataSize > 0 && nt.DataSize <= 4 * 1024 * 1024 && (nt.Flags & 0x80000000) == 0)
+                // Scene/backport repacks sometimes set the encrypted flag on
+                // entries whose bytes are actually plain; read them anyway
+                // (unknown names simply won't match anything).
+                if (nt.DataSize > 0 && nt.DataSize <= 4 * 1024 * 1024)
                 {
                     byte[] nb = new byte[nt.DataSize];
                     input.Position = cntBase + nt.DataOff;
@@ -420,15 +423,29 @@ public static class PkgReader
 
         public (uint Id, string Name, uint Flags, uint DataOff, uint DataSize)? Find(uint id, string name)
         {
-            foreach (var e in Entries)
+            // Unencrypted entries first (retail layout). Scene/backport
+            // repacks sometimes mark param/icon entries with the encrypted
+            // flag while storing plain bytes - the second pass over flagged
+            // entries catches those. Callers validate the payload (SFO/JSON/
+            // PNG magic), so genuinely encrypted data is rejected further down.
+            for (int pass = 0; pass < 2; pass++)
             {
-                if (e.Id == id && (e.Flags & 0x80000000) == 0)
-                    return e;
+                bool plainOnly = pass == 0;
+                foreach (var e in Entries)
+                {
+                    if (e.Id == id && (!plainOnly || (e.Flags & 0x80000000) == 0))
+                        return e;
+                }
             }
-            foreach (var e in Entries)
+            for (int pass = 0; pass < 2; pass++)
             {
-                if ((e.Flags & 0x80000000) == 0 && string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase))
-                    return e;
+                bool plainOnly = pass == 0;
+                foreach (var e in Entries)
+                {
+                    if ((!plainOnly || (e.Flags & 0x80000000) == 0) &&
+                        string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase))
+                        return e;
+                }
             }
             return null;
         }
@@ -437,7 +454,10 @@ public static class PkgReader
         {
             try
             {
-                if (e.DataSize == 0 || e.DataSize > cap || (e.Flags & 0x80000000) != 0)
+                // The encrypted flag is not enforced here: backport/scene
+                // repacks flag plaintext entries (pkg-viewer reads them the
+                // same way); garbage fails the caller's SFO/JSON/PNG checks.
+                if (e.DataSize == 0 || e.DataSize > cap)
                     return Array.Empty<byte>();
                 byte[] b = new byte[e.DataSize];
                 _input.Position = CntBase + e.DataOff;
@@ -465,22 +485,32 @@ public static class PkgReader
                 return b;
             return null;
         }
-        foreach (var e in cnt.Entries)
+        // Same two-pass flag handling as Find(): plain entries first,
+        // flagged (scene/backport repack) entries as fallback.
+        for (int pass = 0; pass < 2; pass++)
         {
-            if (e.Id == 0x1200 && (e.Flags & 0x80000000) == 0)
+            bool plainOnly = pass == 0;
+            foreach (var e in cnt.Entries)
             {
-                var hit = Try(e);
-                if (hit != null)
-                    return hit;
+                if (e.Id == 0x1200 && (!plainOnly || (e.Flags & 0x80000000) == 0))
+                {
+                    var hit = Try(e);
+                    if (hit != null)
+                        return hit;
+                }
             }
         }
-        foreach (var e in cnt.Entries)
+        for (int pass = 0; pass < 2; pass++)
         {
-            if (e.Id is >= 0x1201 and <= 0x1220 && (e.Flags & 0x80000000) == 0)
+            bool plainOnly = pass == 0;
+            foreach (var e in cnt.Entries)
             {
-                var hit = Try(e);
-                if (hit != null)
-                    return hit;
+                if (e.Id is >= 0x1201 and <= 0x1220 && (!plainOnly || (e.Flags & 0x80000000) == 0))
+                {
+                    var hit = Try(e);
+                    if (hit != null)
+                        return hit;
+                }
             }
         }
         return null;
