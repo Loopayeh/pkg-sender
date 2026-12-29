@@ -24,7 +24,7 @@ yay -S pkgsender-bin
 
 | Console | What runs on the console | Shipped where |
 | ------- | ------------------------ | ------------- |
-| PS5 | `pkg-receiver.elf` (send once via WebKit, stays listening on `12800`) | attached to the release + inside the PC install folder |
+| PS5 | `pkg-receiver.elf` (send once via WebKit, stays listening on `12800`) | built into the app and included in the PC install folder |
 | PS4 | **Remote Package Installer** homebrew (port `12800`) **or** GoldHEN with Payload Server on (ports `9090`/`9021`/`9020`) — install either yourself | not shipped, get it from its own release |
 
 On first launch the About window opens (support links live there).
