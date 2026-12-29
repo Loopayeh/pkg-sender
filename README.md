@@ -51,7 +51,7 @@ On first launch the About window opens (support links live there).
 3. Wait for the console toast *listening on port 12800*.
 4. On first run the receiver also installs a **pkg remote installer** shortcut on the PS5 home screen (Media category, `PKGS12800`).
 
-> **PS5 firmware 14.00–14.42 (experimental):** use the ElNino chain with a 14.xx no-TF kstuff build (e.g. Fenix46's `kstuff-ng-14.xx` / ElKerninoStuff or a compatible fork). Wait for **FPKG patch installed successfully**, then send `pkg-receiver.elf` through elfldr on port 9021. No PC-side change is needed; the receiver detects the firmware, switches to the SYSTEM authid on FW 10+, and exposes diagnostics at `http://<PS5-IP>:12800/api/version`.
+> **PS5 firmware 14.00–14.42:** use the ElNino chain with a 14.xx no-TF kstuff build (e.g. Fenix46's `kstuff-ng-14.xx` / ElKerninoStuff or a compatible fork). Wait for **FPKG patch installed successfully**, then send `pkg-receiver.elf` through elfldr on port 9021. No PC-side change is needed; the receiver detects the firmware, switches to the SYSTEM authid on FW 10+, and exposes diagnostics at `http://<PS5-IP>:12800/api/version`.
 
 ### 2. Connect PC and console
 
