@@ -247,9 +247,19 @@ Published endpoints on the PC file server (`:9898`, CORS-open):
 - [ps5-web-file-manager](https://github.com/owendswang/ps5-web-file-manager)
   (GPL-3.0) — the home-screen web-shortcut launcher idea; reimplemented here,
   no code copied.
-- [seregonwar/zftpd](https://github.com/seregonwar/zftpd) (MIT) — pointed at
+- [seregonwar/zftpd](https://github.com/seregonwar/zftpd) (MIT) - pointed at
   PS5 TCP socket-buffer tuning as the fix for slow bulk transfers; our
   pull-downloader buffering was rewritten from scratch, no code copied.
+
+## Contributors
+
+- [Friauche](https://github.com/Friauche) - PS5 firmware 10+ / 14.x receiver
+  hardening (BCD firmware detection, ucred/caps elevation, authid fallback),
+  integrated into receiver `20261227-05`.
+- [AfonsoNeto](https://github.com/AfonsoNeto) - Linux tar.gz / AppImage support
+  and Arch AUR instructions.
+- [AldySan](https://github.com/AldySan) - wired NIC preference, last-folder
+  picker, backport/CNT parsing and the Retry failed button.
 
 ## Support
 
