@@ -207,6 +207,7 @@ public partial class LibraryView : UserControl
                 await new GuideWindow().ShowDialog(owner);
         };
         this.FindControl<Button>("BtnSendElf").Click += async (_, _) => await SendReceiverAsync();
+        this.FindControl<Button>("BtnScanConsole").Click += async (_, _) => await AutoDetectAsync(forceScan: true);
         _liveTimer.Interval = TimeSpan.FromSeconds(5);
         _liveTimer.Tick += async (_, _) => await LiveProbeAsync();
         _liveTimer.Start();
@@ -439,7 +440,7 @@ public partial class LibraryView : UserControl
     /// beacon+sweep. If a console answers at a DIFFERENT address, offer
     /// to switch — like the original sender did.
     /// </summary>
-    private async Task AutoDetectAsync()
+    private async Task AutoDetectAsync(bool forceScan = false)
     {
         if (_detecting)
             return;
@@ -454,7 +455,7 @@ public partial class LibraryView : UserControl
                 return;
             }
             string saved = (_m.PsIp ?? "").Trim();
-            if (!string.IsNullOrEmpty(saved))
+            if (!forceScan && !string.IsNullOrEmpty(saved))
             {
                 var (savedOk, _, _) = await LoopDPI.Core.NetDiscovery.ProbeConsoleAsync(saved);
                 if (savedOk)

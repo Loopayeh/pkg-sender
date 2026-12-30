@@ -114,7 +114,9 @@
                        TextTrimming="CharacterEllipsis"/>
           </Border>
           <Button Content="Send receiver" Name="BtnSendElf" MinWidth="40"
-                  ToolTip.Tip="Step 1: PKG Sender finds your PS5 on the LAN (Payload Manager :8084, elfldr :9021 or a running receiver) and starts pkg-receiver.elf itself — no IP to type, no manual ELF copy"/>
+                  ToolTip.Tip="Step 1: PKG Sender finds your PS5 on the LAN (Payload Manager :8084, elfldr :9021 or a running receiver) and starts pkg-receiver.elf itself - no IP to type, no manual ELF copy"/>
+          <Button Content="Scan console" Name="BtnScanConsole" Classes="ghost" MinWidth="40"
+                  ToolTip.Tip="Scan the LAN for your console — PS5 receiver, PS4 Remote Package Installer or GoldHEN — and switch to its current IP"/>
           <Border Background="#28282C" BorderBrush="#17FFFFFF" BorderThickness="1" CornerRadius="12" Padding="10,4">
             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
               <TextBlock Text="PC" VerticalAlignment="Center" Foreground="#71717A" FontSize="10" FontWeight="Bold" LetterSpacing="1"/>
