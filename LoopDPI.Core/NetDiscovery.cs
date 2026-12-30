@@ -270,6 +270,23 @@ public static class NetDiscovery
         catch { return (true, null); }
     }
 
+    /// <summary>
+    /// Combined console probe: PS5 receiver / PS4 Remote Package Installer
+    /// (both answer /api on 12800) first, then PS4 GoldHEN (:9090/status or
+    /// binloader). Used by auto-detect so a PS4 whose DHCP address changed
+    /// is followed just like a PS5 receiver.
+    /// </summary>
+    public static async Task<(bool Found, bool? Busy, string Mode)> ProbeConsoleAsync(
+        string ip, bool fresh = true)
+    {
+        var (apiOk, busy) = await ProbeAsync(ip).ConfigureAwait(false);
+        if (apiOk) return (true, busy, "receiver");
+        string ps4 = await Ps4Installer.DetectAsync(ip, fresh).ConfigureAwait(false);
+        if (ps4 != "offline")
+            return (true, null, ps4);
+        return (false, null, "offline");
+    }
+
     private static async Task<bool> TcpOpenAsync(IPAddress ip, int port, int timeoutMs, CancellationToken ct)
     {
         try
@@ -316,7 +333,16 @@ public static class NetDiscovery
                         if (!open12800 && !open9090) return;
                         var (apiOk, busy) = await ProbeAsync(ip).ConfigureAwait(false);
                         if (apiOk)
+                        {
                             results[ip] = new ConsoleFound(ip, busy, "sweep");
+                            return;
+                        }
+                        // PS4 GoldHEN doesn't answer the PS5 /api probe; it
+                        // serves /status on 9090. Verify that exact payload
+                        // before treating the host as a console (a random
+                        // open port must not look like one).
+                        if (await Ps4Installer.IsGoldHenOnlineAsync(ip).ConfigureAwait(false))
+                            results[ip] = new ConsoleFound(ip, null, "ps4-goldhen");
                         else
                             results[ip] = new ConsoleFound(ip, null, "port-open");
                     }

@@ -456,7 +456,7 @@ public partial class LibraryView : UserControl
             string saved = (_m.PsIp ?? "").Trim();
             if (!string.IsNullOrEmpty(saved))
             {
-                var (savedOk, _) = await LoopDPI.Core.NetDiscovery.ProbeAsync(saved);
+                var (savedOk, _, _) = await LoopDPI.Core.NetDiscovery.ProbeConsoleAsync(saved);
                 if (savedOk)
                 {
                     Post(() => _m.Status = $"Connected to {saved} — pick games and press Send PKG.");
@@ -468,7 +468,8 @@ public partial class LibraryView : UserControl
             var found = await LoopDPI.Core.NetDiscovery.FindConsolesAsync(
                 _nets, TimeSpan.FromSeconds(4),
                 p => ((System.IProgress<string>)prog).Report(p));
-            var verified = found.Where(c => c.Source is "beacon" or "sweep").ToList();
+            var verified = found.Where(c => c.Source is "beacon" or "sweep"
+                || c.Source.StartsWith("ps4-", StringComparison.Ordinal)).ToList();
             if (verified.Any(c => c.Ip == saved))
             {
                 Post(() => _m.Status = $"Connected to {saved} — pick games and press Send PKG.");
@@ -477,8 +478,8 @@ public partial class LibraryView : UserControl
             if (verified.Count == 0)
             {
                 Post(() => _m.Status = string.IsNullOrEmpty(saved)
-                    ? "No console on the LAN — press Send receiver to find it and start the receiver."
-                    : $"No receiver at {saved} — press Send receiver to find the console and start it.");
+                    ? "No console on the LAN — press Send receiver (PS5) or start RPI / GoldHEN (PS4)."
+                    : $"No console at {saved} — check PS5 receiver or PS4 RPI / GoldHEN, then retry.");
                 return;
             }
             var pick = verified[0];
