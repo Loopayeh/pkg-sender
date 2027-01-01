@@ -90,8 +90,23 @@ public class BridgeAssetsTests
         }
         if (source == null)
             return;
-        byte[] want = File.ReadAllBytes(source);
-        byte[] got = BridgeAssets.GetScriptBytes(BridgeAssets.HeaderScriptName)!;
+        // The embedded blob is packed from the canonical LF script (the git
+        // blob). Windows checkouts with core.autocrlf=true have CRLF in the
+        // worktree, so normalize newlines before comparing.
+        byte[] want = NormalizeLf(File.ReadAllBytes(source));
+        byte[] got = NormalizeLf(BridgeAssets.GetScriptBytes(BridgeAssets.HeaderScriptName)!);
         Assert.Equal(want, got);
+    }
+
+    private static byte[] NormalizeLf(byte[] data)
+    {
+        using var ms = new MemoryStream(data.Length);
+        for (int i = 0; i < data.Length; i++)
+        {
+            if (data[i] == (byte)'\r' && i + 1 < data.Length && data[i + 1] == (byte)'\n')
+                continue;
+            ms.WriteByte(data[i]);
+        }
+        return ms.ToArray();
     }
 }

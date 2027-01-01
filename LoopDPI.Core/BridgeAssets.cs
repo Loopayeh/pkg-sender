@@ -14,7 +14,7 @@ namespace LoopDPI.Core;
 /// This is obfuscation, not cryptography - see README "Semi-closed source".
 /// Keep the key and packing format in sync with tools/pack_bridge.py.
 /// Embedded snapshot: pkg_header.py from library/pkg_header.py
-/// (sha256 d4292e80228352e92770fe8870bbab2020f0d233c4609729f5155517d71df5ef);
+/// (sha256 483319fa578442995d33cfab359547c6a1e402da02349e398db35e5fd1f1656a);
 /// pkgviewer.py from Loopayeh/pkg-viewer v1.20.6-pre2
 /// (sha256 845c852a69e6dfd8d60fcd326af0f77fcaebc1153ef1eb4c6d738ee3a5a8db1e).
 /// </summary>

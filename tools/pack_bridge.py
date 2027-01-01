@@ -60,6 +60,17 @@ def read(path):
         return f.read()
 
 
+def read_source(path):
+    """Read a bridge script with canonical LF newlines.
+
+    The committed scripts are LF in git, but Windows checkouts with
+    core.autocrlf=true give CRLF worktree files. Normalizing here keeps the
+    embedded blobs byte-identical across platforms (and in sync with the
+    repo blobs and the Linux CI drift test).
+    """
+    return read(path).replace(b"\r\n", b"\n")
+
+
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -93,7 +104,7 @@ def sync(name, src, blob, check_only):
     if not os.path.isfile(src):
         print("ERROR: source not found: %s" % src)
         return False
-    data = read(src)
+    data = read_source(src)
     packed = pack(data)
     if check_only:
         if not os.path.isfile(blob):
