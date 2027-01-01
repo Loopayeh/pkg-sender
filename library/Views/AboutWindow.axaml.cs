@@ -21,7 +21,7 @@ public partial class AboutWindow : Window
             try
             {
                 await TopLevel.GetTopLevel(this)!.Clipboard!.SetTextAsync(SupportAddr);
-                this.FindControl<Button>("AddrButton").Content = "??? ??";
+                this.FindControl<Button>("AddrButton").Content = "Copied!";
                 await System.Threading.Tasks.Task.Delay(1200);
                 this.FindControl<Button>("AddrButton").Content = SupportAddr;
             }
