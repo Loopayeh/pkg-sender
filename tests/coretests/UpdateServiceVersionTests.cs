@@ -30,6 +30,11 @@ public class UpdateServiceVersionTests
     [InlineData("v1.2.6", "v1.2.7", false)]    // older
     [InlineData("v1.2", "v1.2.1", false)]      // older via zero padding
     [InlineData("garbage", "v1.2.7", false)]   // unparsable stays behind
+    [InlineData("v1.3.0-pre2", "v1.3.0-pre1", true)]   // newer pre-release number
+    [InlineData("v1.3.0-pre10", "v1.3.0-pre2", true)]  // numeric, not lexicographic
+    [InlineData("v1.3.0", "v1.3.0-pre2", true)]        // final beats its pre-release
+    [InlineData("v1.3.0-pre2", "v1.3.0", false)]       // pre-release is older than final
+    [InlineData("v1.3.0-rc1", "v1.3.0-beta2", true)]   // token names compare like Python updater
     public void IsNewer_ComparesNumerically(string latest, string current, bool expected)
     {
         Assert.Equal(expected, UpdateService.IsNewer(latest, current));

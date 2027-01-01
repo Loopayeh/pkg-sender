@@ -102,6 +102,10 @@ public partial class LibraryView : UserControl
     private string _category = "All";
     private string _familyFilterKey = "";
     private string _familyFilterTitle = "";
+    // Cross-app handoff (PKG Viewer -> Send queue): inbox drain timer.
+    private readonly Avalonia.Threading.DispatcherTimer _handoffTimer = new();
+    private bool _handoffStarted;
+    private bool _handoffDraining;
 
     public LibraryView()
     {
@@ -220,6 +224,11 @@ public partial class LibraryView : UserControl
         // Typing restarts the timer; the filter runs once, off the UI thread.
         _searchTimer.Interval = TimeSpan.FromMilliseconds(SearchDebounceMs);
         _searchTimer.Tick += (_, _) => { _searchTimer.Stop(); _ = RefreshFilterAsync(); };
+        // External handoff: drain the file inbox while running (started with
+        // the window, see StartHandoffBridge) so messages dropped while we
+        // were closed, or by apps that prefer files over IPC, get queued.
+        _handoffTimer.Interval = TimeSpan.FromMilliseconds(1500);
+        _handoffTimer.Tick += async (_, _) => await DrainHandoffInboxAsync();
         _ = LiveProbeAsync();
         if (!s.AboutShown || PkgSender.Program.ForceAbout)
         {
@@ -335,6 +344,63 @@ public partial class LibraryView : UserControl
         UpdateCategoryUi();
         // No auto-scan at startup: the user presses Scan when ready.
         _m.Status = _roots.Count == 0 ? "Add a folder or drives first." : "Press Scan to load the library.";
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (TopLevel.GetTopLevel(this) is Window w)
+        {
+            w.Opened += OnHostWindowOpened;
+            w.Closed += OnHostWindowClosed;
+        }
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is Window w)
+        {
+            w.Opened -= OnHostWindowOpened;
+            w.Closed -= OnHostWindowClosed;
+        }
+        StopHandoffBridge();
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private void OnHostWindowOpened(object? sender, EventArgs e) => StartHandoffBridge();
+
+    private void OnHostWindowClosed(object? sender, EventArgs e) => StopHandoffBridge();
+
+    /// <summary>
+    /// Main window is up: start the live handoff listener (advertised in
+    /// %LOCALAPPDATA%\Loopayeh\Handoff\pkg-sender\ipc.json), drain the file
+    /// inbox and apply any --enqueue paths that found no running instance.
+    /// </summary>
+    private void StartHandoffBridge()
+    {
+        if (_handoffStarted)
+            return;
+        _handoffStarted = true;
+        Program.StartHandoff(HandleHandoffEnqueueAsync);
+        try
+        {
+            Directory.CreateDirectory(LocalHandoff.InboxDir);
+        }
+        catch
+        {
+        }
+        _handoffTimer.Start();
+        _ = DrainHandoffInboxAsync();
+        _ = ApplyPendingCliEnqueueAsync();
+    }
+
+    private void StopHandoffBridge()
+    {
+        if (!_handoffStarted)
+            return;
+        _handoffStarted = false;
+        _handoffTimer.Stop();
+        Program.StopHandoff();
     }
 
     private static string AddrOf(string? item)
@@ -2093,6 +2159,15 @@ public partial class LibraryView : UserControl
 
     private static bool IsPkg(GameItem g) => g.Format == "pkg" && !g.IsFolder;
 
+    private sealed record QueueItemOutcome(GameItem Game, bool Queued, bool Resumed, string? Error, QueueItem? Row);
+
+    private sealed class QueueOutcome
+    {
+        public List<QueueItemOutcome> Items { get; } = new();
+        public bool AlreadyRunning { get; set; }
+        public string? ServerError { get; set; }
+    }
+
     /// <summary>
     /// Queue the selection for install. Never blocks a running queue:
     /// new items just append and the console takes them in order.
@@ -2110,8 +2185,8 @@ public partial class LibraryView : UserControl
     }
 
     /// <summary>
-    /// Shared queue path for Send PKG and double-click: same dedupe,
-    /// resume and server rules, no duplicated logic.
+    /// Shared queue path for Send PKG, double-click, drag&amp;drop and
+    /// external handoff: same dedupe, resume and server rules, no duplicated logic.
     /// </summary>
     private void EnqueueGames(IEnumerable<GameItem> picked)
     {
@@ -2121,51 +2196,82 @@ public partial class LibraryView : UserControl
             _m.Status = "No .pkg in the selection — pick PKG files to install.";
             return;
         }
-        // Don't double-push a file that's already queued/downloading; use its
-        // Resume button instead (same URL -> console continues, not restarts).
-        HashSet<string> busy;
-        lock (_runLock)
+        var outcome = QueueGamesCore(wanted);
+        if (outcome.ServerError != null)
         {
-            busy = new HashSet<string>(
-                _runQueue.Select(q => q.Game.Path).Concat(_activeIds.Keys.Select(q => q.Game.Path)),
-                StringComparer.OrdinalIgnoreCase);
+            _m.Status = outcome.ServerError;
+            return;
         }
-        var fresh = wanted.Where(g => !busy.Contains(g.Path)).ToList();
-        if (fresh.Count == 0)
+        int added = outcome.Items.Count(i => i.Queued && !i.Resumed);
+        int resumed = outcome.Items.Count(i => i.Queued && i.Resumed);
+        if (added == 0 && resumed == 0)
         {
             _m.Status = "Already in queue — use Resume on its row for stopped items.";
             return;
         }
-        // Re-installing a stopped row = resume it (same URL, no duplicate row).
+        if (added == 0)
+        {
+            _m.Status = "Resuming…";
+            return;
+        }
+        if (outcome.AlreadyRunning)
+            _m.Status = $"Queued {added} more — console takes them in order.";
+    }
+
+    /// <summary>
+    /// Core queue step (UI thread only): dedupe against queued/active rows,
+    /// resume stopped rows, start the file server and append "queued" rows.
+    /// Starts the queue worker when idle (normal Send PKG behaviour). One
+    /// outcome per input item, in input order, so callers can report exactly
+    /// what was queued.
+    /// </summary>
+    private QueueOutcome QueueGamesCore(IReadOnlyList<GameItem> wanted)
+    {
+        var outcome = new QueueOutcome();
+        // Don't double-push a file that's already queued/downloading; use its
+        // Resume button instead (same URL -> console continues, not restarts).
+        // Queue rows in "queued"/"sending" state also count: a row popped by
+        // the worker for pushing is briefly neither in _runQueue nor active.
+        HashSet<string> busy;
         var resumable = new Dictionary<string, QueueItem>(StringComparer.OrdinalIgnoreCase);
         lock (_runLock)
         {
+            busy = new HashSet<string>(
+                _runQueue.Select(q => q.Game.Path)
+                    .Concat(_activeIds.Keys.Select(q => q.Game.Path))
+                    .Concat(_m.Queue.Where(q => !q.IsSent && !q.CanResume && q.State is "queued" or "sending")
+                        .Select(q => q.Game.Path)),
+                StringComparer.OrdinalIgnoreCase);
+            // Re-installing a stopped row = resume it (same URL, no duplicate row).
             foreach (var q in _m.Queue)
             {
                 if (q.CanResume && q.Game != null && !resumable.ContainsKey(q.Game.Path))
                     resumable[q.Game.Path] = q;
             }
         }
-        var toAdd = new List<GameItem>();
-        int resumed = 0;
-        foreach (var g in fresh)
+        var toAdd = new List<(int Index, GameItem Game)>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < wanted.Count; i++)
         {
+            var g = wanted[i];
+            if (!seen.Add(g.Path) || busy.Contains(g.Path))
+            {
+                outcome.Items.Add(new QueueItemOutcome(g, false, false, "already in queue", null));
+                continue;
+            }
             if (resumable.TryGetValue(g.Path, out var row))
             {
-                resumed++;
                 ResumeRow(row);
+                outcome.Items.Add(new QueueItemOutcome(g, true, true, null, row));
             }
             else
             {
-                toAdd.Add(g);
+                toAdd.Add((outcome.Items.Count, g));
+                outcome.Items.Add(new QueueItemOutcome(g, false, false, null, null));
             }
         }
         if (toAdd.Count == 0)
-        {
-            _m.Status = resumed > 0 ? "Resuming…" : "Nothing to add.";
-            return;
-        }
-        wanted = toAdd;
+            return outcome;
         var keep = AppSettings.Load();
         keep.PsIp = _m.PsIp;
         keep.PcIp = _m.PcIp;
@@ -2177,28 +2283,259 @@ public partial class LibraryView : UserControl
         }
         catch (Exception ex)
         {
-            _m.Status = "File server failed (port 9898 busy — another sender running?): " + Short(ex.Message);
-            return;
+            outcome.ServerError = "File server failed (port 9898 busy — another sender running?): " + Short(ex.Message);
+            foreach (var (index, _) in toAdd)
+                outcome.Items[index] = outcome.Items[index] with { Error = outcome.ServerError };
+            return outcome;
         }
 
-        bool alreadyRunning;
         lock (_runLock)
         {
-            foreach (var g in wanted)
+            foreach (var (index, g) in toAdd)
             {
                 var qi = new QueueItem { Game = g, State = "queued", Message = "waiting…" };
                 _m.Queue.Add(qi);
                 _runQueue.Add(qi);
+                outcome.Items[index] = outcome.Items[index] with { Queued = true, Row = qi };
             }
-            alreadyRunning = _running;
-            if (!alreadyRunning)
+            outcome.AlreadyRunning = _running;
+            if (!_running)
                 _running = true;
         }
         UpdateQueueLabel();
-        if (alreadyRunning)
-            _m.Status = $"Queued {wanted.Count} more — console takes them in order.";
-        else
+        if (!outcome.AlreadyRunning)
             _ = RunQueueAsync();
+        return outcome;
+    }
+
+    // ── Cross-app handoff (PKG Viewer -> Send queue) ─────────────────────
+    // Wire rules + path validation live in LoopDPI.Core.LocalHandoff. Live
+    // requests arrive on the listener's socket thread; file-inbox messages
+    // arrive on the UI timer. Both funnel into EnqueueHandoffAsync, which
+    // parses on a worker thread and queues on the Avalonia UI thread.
+
+    private sealed record PreparedHandoffItem(string RequestedPath, string FullPath, GameItem? Game, string? Error);
+
+    /// <summary>
+    /// Queue files handed over by another local app (live IPC, inbox file or
+    /// --enqueue). Validates and reads metadata on a worker thread with the
+    /// same reader as the library scanner/drag&amp;drop, then adds normal
+    /// "queued" rows on the UI thread (no direct push; normal queue rules).
+    /// Safe to call from any thread. The reply reflects what was queued.
+    /// </summary>
+    public async Task<HandoffIpcReply> EnqueueHandoffAsync(IReadOnlyList<string> requestedPaths, string source)
+    {
+        var prepared = await Task.Run(() => PrepareHandoffItems(requestedPaths));
+        return await Dispatcher.UIThread.InvokeAsync(() => QueueHandoffOnUi(prepared, source));
+    }
+
+    private List<PreparedHandoffItem> PrepareHandoffItems(IReadOnlyList<string> requestedPaths)
+    {
+        var list = new List<PreparedHandoffItem>();
+        foreach (var raw in requestedPaths)
+        {
+            string requested = raw ?? "";
+            if (!LocalHandoff.ValidateEnqueuePath(requested, out string full, out string error))
+            {
+                list.Add(new PreparedHandoffItem(requested, requested, null, error));
+                continue;
+            }
+            LoopDPI.Core.PkgInfo? info = null;
+            try
+            {
+                info = LoopDPI.Core.GameReader.Read(full);
+            }
+            catch
+            {
+            }
+            if (info == null || info.IsFolder || !string.Equals(info.Format, "pkg", StringComparison.OrdinalIgnoreCase))
+            {
+                list.Add(new PreparedHandoffItem(requested, full, null, "not a readable .pkg file"));
+                continue;
+            }
+            list.Add(new PreparedHandoffItem(requested, full, ToGameItem(full, info), null));
+        }
+        return list;
+    }
+
+    /// <summary>UI-thread half of EnqueueHandoffAsync: queue + present + status.</summary>
+    private HandoffIpcReply QueueHandoffOnUi(List<PreparedHandoffItem> prepared, string source)
+    {
+        var results = new HandoffItemResult?[prepared.Count];
+        var games = new List<(int Index, GameItem Game)>();
+        for (int i = 0; i < prepared.Count; i++)
+        {
+            var p = prepared[i];
+            if (p.Game == null)
+                results[i] = new HandoffItemResult { Path = p.RequestedPath, Ok = false, Error = p.Error ?? "invalid path" };
+            else
+                games.Add((i, p.Game));
+        }
+        var queuedNames = new List<string>();
+        var touchedRows = new List<QueueItem>();
+        if (games.Count > 0)
+        {
+            var outcome = QueueGamesCore(games.Select(g => g.Game).ToList());
+            for (int k = 0; k < games.Count; k++)
+            {
+                var o = outcome.Items[k];
+                int idx = games[k].Index;
+                results[idx] = new HandoffItemResult
+                {
+                    Path = prepared[idx].RequestedPath,
+                    Ok = o.Queued,
+                    Error = o.Queued ? null : (o.Error ?? "not queued"),
+                };
+                if (o.Queued)
+                {
+                    queuedNames.Add(Path.GetFileName(prepared[idx].FullPath));
+                    if (o.Row != null)
+                        touchedRows.Add(o.Row);
+                }
+            }
+        }
+        var items = results.Select(r => r!).ToList();
+        var reply = LocalHandoff.EnqueueReply(items);
+        int queued = reply.Queued ?? 0;
+        int skipped = reply.Skipped ?? 0;
+        if (queued > 0)
+        {
+            string from = string.IsNullOrWhiteSpace(source) ? "handoff" : source.Trim();
+            string names = queuedNames.Count == 1
+                ? queuedNames[0]
+                : queuedNames[0] + ", " + queuedNames[1] + (queuedNames.Count > 2 ? $" +{queuedNames.Count - 2} more" : "");
+            _m.Status = queuedNames.Count == 1
+                ? $"Queued from {from}: {names}" + (skipped > 0 ? $" ({skipped} skipped)" : "")
+                : $"Queued {queued} files from {from}: {names}" + (skipped > 0 ? $" ({skipped} skipped)" : "");
+            PresentHandoff(touchedRows);
+        }
+        else if (skipped > 0)
+        {
+            _m.Status = "Handoff skipped: " + (items.FirstOrDefault(i => !i.Ok)?.Error ?? "nothing queued") + ".";
+        }
+        return reply;
+    }
+
+    /// <summary>
+    /// Bring the main window forward with the Send queue visible after an
+    /// external handoff queued something. Rows stay "queued" like Send PKG;
+    /// nothing is sent outside the normal queue rules.
+    /// </summary>
+    private void PresentHandoff(IReadOnlyList<QueueItem> rows)
+    {
+        var queue = this.FindControl<Border>("QueuePanel");
+        if (queue != null)
+            queue.IsVisible = true;
+        var queueList = this.FindControl<ListBox>("QueueList");
+        if (queueList != null && rows.Count > 0)
+        {
+            try
+            {
+                queueList.ScrollIntoView(rows[0]);
+            }
+            catch
+            {
+            }
+        }
+        if (Top is not Window w)
+            return;
+        if (w.WindowState == WindowState.Minimized)
+            w.WindowState = WindowState.Normal;
+        if (!w.IsVisible)
+            w.Show();
+        w.Activate();
+        // Windows only lets the foreground app take focus; a brief topmost
+        // flip is the reliable nudge when another app (PKG Viewer) called us.
+        w.Topmost = true;
+        w.Topmost = false;
+    }
+
+    /// <summary>Live IPC handler: runs on a socket thread, marshals to the UI thread inside EnqueueHandoffAsync.</summary>
+    private Task<HandoffIpcReply> HandleHandoffEnqueueAsync(HandoffIpcRequest req)
+    {
+        string source = string.IsNullOrWhiteSpace(req.Source) ? "PKG Viewer" : req.Source!.Trim();
+        var paths = req.Paths ?? new List<string>();
+        return EnqueueHandoffAsync(paths, source);
+    }
+
+    /// <summary>--enqueue paths that found no running instance when the exe started.</summary>
+    private async Task ApplyPendingCliEnqueueAsync()
+    {
+        string[] pending = Program.TakePendingEnqueue();
+        if (pending.Length == 0)
+            return;
+        try
+        {
+            await EnqueueHandoffAsync(pending, "command line");
+        }
+        catch
+        {
+        }
+    }
+
+    /// <summary>
+    /// File-inbox fallback: each top-level *.json in
+    /// %LOCALAPPDATA%\Loopayeh\Handoff\pkg-sender\inbox\ is one
+    /// {"v":1,"action":"enqueue","source":...,"path":...,"created":...}
+    /// message. Claims (renames to *.tmp) before reading so another running
+    /// instance cannot take the same message; valid messages are queued then
+    /// deleted, invalid/unsupported/unreadable ones go to inbox\rejected\.
+    /// </summary>
+    private async Task DrainHandoffInboxAsync()
+    {
+        if (_handoffDraining)
+            return;
+        _handoffDraining = true;
+        try
+        {
+            foreach (var file in LocalHandoff.ListInboxFiles())
+            {
+                string originalName = Path.GetFileName(file);
+                if (!LocalHandoff.TryClaimInboxFile(file, out string claimed))
+                    continue;
+                string? text = null;
+                try
+                {
+                    text = File.ReadAllText(claimed);
+                }
+                catch
+                {
+                }
+                if (text == null || !LocalHandoff.TryParseInboxMessage(text, out var msg, out _))
+                {
+                    LocalHandoff.RejectInboxFile(claimed, originalName);
+                    continue;
+                }
+                string source = string.IsNullOrWhiteSpace(msg!.Source) ? "PKG Viewer" : msg.Source!.Trim();
+                bool processed = false;
+                try
+                {
+                    await EnqueueHandoffAsync(new[] { msg.Path! }, source);
+                    processed = true;
+                }
+                catch
+                {
+                }
+                if (processed)
+                {
+                    try
+                    {
+                        File.Delete(claimed);
+                    }
+                    catch
+                    {
+                    }
+                }
+                else
+                {
+                    LocalHandoff.RejectInboxFile(claimed, originalName);
+                }
+            }
+        }
+        finally
+        {
+            _handoffDraining = false;
+        }
     }
 
     /// <summary>
@@ -3577,7 +3914,8 @@ public partial class LibraryView : UserControl
     /// <summary>GitHub release check, mirroring pkg-viewer's check_updates.</summary>
     private async Task CheckUpdatesAsync(bool manual)
     {
-        var info = await LoopDPI.Core.UpdateService.FetchLatestAsync();
+        var info = await LoopDPI.Core.UpdateService.FetchLatestAsync(
+            includePrereleases: LoopDPI.Core.AppSettings.Load().UpdatePrerelease);
         if (info == null)
         {
             if (manual) _m.Status = "Update check failed (or offline).";

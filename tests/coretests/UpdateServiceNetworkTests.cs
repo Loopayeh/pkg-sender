@@ -23,6 +23,16 @@ public class UpdateServiceNetworkTests : IDisposable
         }
         """;
 
+    private const string ReleasesJson = """
+        [
+          {"tag_name": "v1.3.1-pre2", "name": "PKG Sender v1.3.1-pre2", "body": "pre2", "prerelease": true, "assets": []},
+          {"tag_name": "v1.3.0", "name": "PKG Sender v1.3.0", "body": "stable", "prerelease": false, "assets": []},
+          {"tag_name": "v1.3.1-pre1", "name": "PKG Sender v1.3.1-pre1", "body": "pre1", "prerelease": true, "assets": []},
+          {"tag_name": "v1.3.2-rc1", "name": "PKG Sender v1.3.2-rc1", "body": "rc1", "prerelease": false, "assets": []},
+          {"tag_name": "v1.2.9", "name": "PKG Sender v1.2.9", "body": "old", "prerelease": false, "assets": []}
+        ]
+        """;
+
     private readonly TestHttpServer _server;
     private readonly string? _oldApi;
 
@@ -30,7 +40,9 @@ public class UpdateServiceNetworkTests : IDisposable
     {
         _server = new TestHttpServer(path => path == "/releases/latest"
             ? TestHttpServer.Json(ReleaseJson)
-            : (404, "{}"));
+            : path == "/releases"
+                ? TestHttpServer.Json(ReleasesJson)
+                : (404, "{}"));
         // FetchLatestAsync reads this env var; restore it after the test.
         _oldApi = Environment.GetEnvironmentVariable("PKGSENDER_UPDATE_API");
         Environment.SetEnvironmentVariable("PKGSENDER_UPDATE_API", _server.BaseUrl + "/releases/latest");
@@ -54,6 +66,18 @@ public class UpdateServiceNetworkTests : IDisposable
         var linux = info.Assets.Single(a => a.Name.Contains("linux"));
         Assert.Equal("https://example.invalid/linux.tar.gz", linux.Url);
         Assert.Equal(20, linux.Size);
+    }
+
+    [Fact]
+    public async Task FetchLatestAsync_PrereleasesAreOptIn()
+    {
+        Environment.SetEnvironmentVariable("PKGSENDER_UPDATE_API", _server.BaseUrl + "/releases");
+        var stable = await UpdateService.FetchLatestAsync();
+        Assert.NotNull(stable);
+        Assert.Equal("v1.3.0", stable!.Tag);
+        var pre = await UpdateService.FetchLatestAsync(includePrereleases: true);
+        Assert.NotNull(pre);
+        Assert.Equal("v1.3.2-rc1", pre!.Tag);
     }
 
     [Fact]

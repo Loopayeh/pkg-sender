@@ -50,25 +50,94 @@ public static class UpdateService
         return out_.Count == 0 ? new[] { 0 } : out_.ToArray();
     }
 
-    public static bool IsNewer(string latestTag, string current)
+    private readonly record struct PreToken(int Kind, int Number, string Text, int TextNumber);
+
+    private static (List<int> Nums, bool Final, List<PreToken> Tokens) ParseKey(string? s)
     {
-        var a = ParseVersion(latestTag);
-        var b = ParseVersion(current);
-        int n = Math.Max(a.Length, b.Length);
-        for (int i = 0; i < n; i++)
+        s = (s ?? "").Trim();
+        if (s.StartsWith("v", StringComparison.OrdinalIgnoreCase))
+            s = s[1..];
+        int dash = s.IndexOf('-');
+        string main = dash >= 0 ? s[..dash] : s;
+        string pre = dash >= 0 ? s[(dash + 1)..] : "";
+        var nums = new List<int>();
+        foreach (var p in main.Split('.'))
         {
-            int x = i < a.Length ? a[i] : 0;
-            int y = i < b.Length ? b[i] : 0;
-            if (x != y) return x > y;
+            string d = new string(p.TakeWhile(char.IsDigit).ToArray());
+            nums.Add(int.TryParse(d, out int v) ? v : 0);
         }
-        return false;
+        if (nums.Count == 0) nums.Add(0);
+        var tokens = new List<PreToken>();
+        if (!string.IsNullOrWhiteSpace(pre))
+        {
+            foreach (var tok in pre.ToLowerInvariant().Split(
+                         new[] { '.', '-', '_', '+' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (tok.All(char.IsDigit))
+                {
+                    tokens.Add(new PreToken(0, int.TryParse(tok, out int n) ? n : 0, "", 0));
+                    continue;
+                }
+                int i = 0;
+                while (i < tok.Length && char.IsLetter(tok[i])) i++;
+                string letters = tok[..i];
+                string rest = tok[i..];
+                if (letters.Length > 0 && rest.Length > 0 && rest.All(char.IsDigit))
+                    tokens.Add(new PreToken(1, 0, letters, int.TryParse(rest, out int n2) ? n2 : 0));
+                else
+                    tokens.Add(new PreToken(1, 0, tok, 0));
+            }
+        }
+        return (nums, string.IsNullOrEmpty(pre), tokens);
     }
 
-    public static async Task<Release?> FetchLatestAsync(string? repo = null)
+    private static int CompareTokens(PreToken a, PreToken b)
+    {
+        if (a.Kind != b.Kind) return a.Kind.CompareTo(b.Kind);
+        if (a.Kind == 0) return a.Number.CompareTo(b.Number);
+        int c = string.CompareOrdinal(a.Text, b.Text);
+        return c != 0 ? c : a.TextNumber.CompareTo(b.TextNumber);
+    }
+
+    public static bool IsNewer(string latestTag, string current)
+    {
+        var a = ParseKey(latestTag);
+        var b = ParseKey(current);
+        int n = Math.Max(a.Nums.Count, b.Nums.Count);
+        for (int i = 0; i < n; i++)
+        {
+            int x = i < a.Nums.Count ? a.Nums[i] : 0;
+            int y = i < b.Nums.Count ? b.Nums[i] : 0;
+            if (x != y) return x > y;
+        }
+        if (a.Final || b.Final)
+        {
+            if (a.Final != b.Final) return a.Final;
+            return false;
+        }
+        int m = Math.Min(a.Tokens.Count, b.Tokens.Count);
+        for (int i = 0; i < m; i++)
+        {
+            int c = CompareTokens(a.Tokens[i], b.Tokens[i]);
+            if (c != 0) return c > 0;
+        }
+        return a.Tokens.Count > b.Tokens.Count;
+    }
+
+    public static bool IsPrereleaseTag(string? tag)
+    {
+        string s = (tag ?? "").Trim();
+        if (s.StartsWith("v", StringComparison.OrdinalIgnoreCase))
+            s = s[1..];
+        int dash = s.IndexOf('-');
+        return dash >= 0 && dash < s.Length - 1;
+    }
+
+    public static async Task<Release?> FetchLatestAsync(string? repo = null, bool includePrereleases = false)
     {
         repo ??= Environment.GetEnvironmentVariable("PKGSENDER_UPDATE_REPO") ?? UpdateRepo;
         string api = Environment.GetEnvironmentVariable("PKGSENDER_UPDATE_API")
-            ?? $"https://api.github.com/repos/{repo}/releases/latest";
+            ?? $"https://api.github.com/repos/{repo}/releases?per_page=100";
         try
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
@@ -79,13 +148,45 @@ public static class UpdateService
             if (!resp.IsSuccessStatusCode) return null;
             using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
             var root = doc.RootElement;
-            if (!root.TryGetProperty("tag_name", out var tagEl)) return null;
-            string tag = tagEl.GetString() ?? "";
-            if (string.IsNullOrEmpty(tag)) return null;
-            string name = root.TryGetProperty("name", out var nEl) ? (nEl.GetString() ?? tag) : tag;
-            string body = root.TryGetProperty("body", out var bEl) ? (bEl.GetString() ?? "") : "";
+            var candidates = new List<JsonElement>();
+            if (root.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var el in root.EnumerateArray()) candidates.Add(el);
+            }
+            else if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("tag_name", out _))
+            {
+                candidates.Add(root);
+            }
+            else
+            {
+                return null;
+            }
+            JsonElement best = default;
+            string bestTag = "";
+            bool haveBest = false;
+            foreach (var el in candidates)
+            {
+                if (el.ValueKind != JsonValueKind.Object) continue;
+                if (!el.TryGetProperty("tag_name", out var tagEl)) continue;
+                string tag = tagEl.GetString() ?? "";
+                if (string.IsNullOrEmpty(tag)) continue;
+                if (el.TryGetProperty("draft", out var dEl) && dEl.ValueKind == JsonValueKind.True) continue;
+                bool pre = (el.TryGetProperty("prerelease", out var pEl) && pEl.ValueKind == JsonValueKind.True)
+                           || IsPrereleaseTag(tag);
+                if (pre && !includePrereleases) continue;
+                if (!haveBest || IsNewer(tag, bestTag))
+                {
+                    best = el;
+                    bestTag = tag;
+                    haveBest = true;
+                }
+            }
+            if (!haveBest) return null;
+            string name = best.TryGetProperty("name", out var nEl) ? (nEl.GetString() ?? bestTag) : bestTag;
+            if (string.IsNullOrWhiteSpace(name)) name = bestTag;
+            string body = best.TryGetProperty("body", out var bEl) ? (bEl.GetString() ?? "") : "";
             var assets = new List<Asset>();
-            if (root.TryGetProperty("assets", out var aEl) && aEl.ValueKind == JsonValueKind.Array)
+            if (best.TryGetProperty("assets", out var aEl) && aEl.ValueKind == JsonValueKind.Array)
             {
                 foreach (var a in aEl.EnumerateArray())
                 {
@@ -96,7 +197,7 @@ public static class UpdateService
                     assets.Add(new Asset(an, url, sz));
                 }
             }
-            return new Release(tag, name, body, assets);
+            return new Release(bestTag, name, body, assets);
         }
         catch { return null; }
     }

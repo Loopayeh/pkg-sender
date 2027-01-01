@@ -39,6 +39,14 @@ public partial class AboutWindow : Window
             st.UpdateCheck = chk.IsChecked == true;
             st.Save();
         };
+        var preChk = this.FindControl<CheckBox>("PrereleaseCheckBox");
+        preChk.IsChecked = settings.UpdatePrerelease;
+        preChk.IsCheckedChanged += (_, _) =>
+        {
+            var st = LoopDPI.Core.AppSettings.Load();
+            st.UpdatePrerelease = preChk.IsChecked == true;
+            st.Save();
+        };
         this.FindControl<Button>("CloseButton").Click += (_, _) => Close();
     }
 

@@ -1,7 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="PkgSender.Views.AboutWindow"
-        Title="About PKG Sender" Width="430" Height="610"
+        Title="About PKG Sender" Width="430" Height="640"
         CanResize="False" ShowInTaskbar="False"
         Background="{StaticResource WindowBgBrush}" Foreground="#F4F4F5"
         FontFamily="Segoe UI Variable Text, Segoe UI, Inter"
@@ -41,6 +41,9 @@
       </StackPanel>
       <CheckBox Name="UpdateCheckBox" Content="Check for updates on launch" FontSize="11.5"
                 HorizontalAlignment="Center" Margin="0,6,0,0" FlowDirection="LeftToRight"/>
+      <CheckBox Name="PrereleaseCheckBox" Content="Show pre-release updates" FontSize="11.5"
+                HorizontalAlignment="Center" Margin="0,2,0,0" FlowDirection="LeftToRight"
+                ToolTip.Tip="Include GitHub pre-release versions when checking for updates"/>
       <Button Name="CloseButton" Content="Close" MinWidth="120" HorizontalAlignment="Center" Margin="0,8,0,0"/>
     </StackPanel>
   </Border>

@@ -2,9 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.ReactiveUI;
+using LoopDPI.Core;
 
 namespace PkgSender;
 
@@ -14,6 +17,14 @@ internal static class Program
     // forces the About (support links) dialog on this run, even if a
     // previous install already set AboutShown in settings.json.
     internal static bool ForceAbout;
+
+    // "--enqueue <path>..." paths that found no running instance: the main
+    // window queues them once it is up (together with the inbox drain).
+    private static readonly List<string> PendingEnqueue = new();
+
+    // Live handoff listener (PKG Viewer and other local apps); started once
+    // the main window is up, disposed on window close / app exit.
+    private static HandoffIpcListener? _handoff;
 
     [STAThread]
     public static int Main(string[] args)
@@ -27,7 +38,91 @@ internal static class Program
             if (args[i].Equals("--selftest", StringComparison.OrdinalIgnoreCase))
                 return SelfTest(args[i + 1]);
         }
+        ParseEnqueueArgs(args);
+        if (PendingEnqueue.Count > 0)
+        {
+            // Handoff launch (PKG Viewer / CLI): if a running PKG Sender
+            // answers on its live endpoint, it queues the files and we exit
+            // without opening a second window. No listener -> start normally;
+            // the main window drains PendingEnqueue after startup.
+            string[] pending = SnapshotPendingEnqueue();
+            if (LocalHandoff.TrySendEnqueue(pending, out var reply, source: "command line"))
+                return reply is { Ok: true } ? 0 : 1;
+        }
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+    }
+
+    /// <summary>
+    /// "--enqueue &lt;path&gt;" (repeatable; several paths may follow one flag
+    /// until the next --flag). Normal launches without it are untouched.
+    /// </summary>
+    private static void ParseEnqueueArgs(string[] args)
+    {
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (!args[i].Equals("--enqueue", StringComparison.OrdinalIgnoreCase))
+                continue;
+            int j = i + 1;
+            for (; j < args.Length && !args[j].StartsWith("--", StringComparison.Ordinal); j++)
+            {
+                if (!string.IsNullOrWhiteSpace(args[j]))
+                    PendingEnqueue.Add(args[j]);
+            }
+            i = j - 1; // resume scanning at the next flag
+        }
+    }
+
+    private static string[] SnapshotPendingEnqueue()
+    {
+        lock (PendingEnqueue)
+            return PendingEnqueue.ToArray();
+    }
+
+    /// <summary>Paths from --enqueue that still need queueing after startup.</summary>
+    internal static string[] TakePendingEnqueue()
+    {
+        lock (PendingEnqueue)
+        {
+            var copy = PendingEnqueue.ToArray();
+            PendingEnqueue.Clear();
+            return copy;
+        }
+    }
+
+    /// <summary>Start the live handoff listener (idempotent, best-effort: the inbox still works without it).</summary>
+    internal static void StartHandoff(Func<HandoffIpcRequest, Task<HandoffIpcReply>> onEnqueue)
+    {
+        if (_handoff != null)
+            return;
+        var listener = new HandoffIpcListener(onEnqueue);
+        try
+        {
+            listener.Start();
+            _handoff = listener;
+        }
+        catch
+        {
+            try
+            {
+                listener.Dispose();
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    /// <summary>Stop the live handoff listener and remove our ipc.json (idempotent).</summary>
+    internal static void StopHandoff()
+    {
+        var h = Interlocked.Exchange(ref _handoff, null);
+        try
+        {
+            h?.Dispose();
+        }
+        catch
+        {
+        }
     }
 
     // Headless check: serve every .pkg in <dir> as /pkg/{id}, download each

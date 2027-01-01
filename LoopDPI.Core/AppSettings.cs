@@ -11,6 +11,7 @@ public sealed class AppSettings
     public string RemoteDir { get; set; } = "/data/homebrew";
     public int ChunkSize { get; set; } = 2 * 1024 * 1024;
     public bool UpdateCheck { get; set; } = true;
+    public bool UpdatePrerelease { get; set; } = false;
     public bool AboutShown { get; set; } = false;
     /// <summary>Last folder-picker location (parent of the last pick) — the picker reopens there.</summary>
     public string LastPickFolder { get; set; } = "";
@@ -47,6 +48,7 @@ public sealed class AppSettings
                 if (loaded.ChunkSize >= 64 * 1024 && loaded.ChunkSize <= 64 * 1024 * 1024)
                     s.ChunkSize = loaded.ChunkSize;
                 s.UpdateCheck = loaded.UpdateCheck;
+                s.UpdatePrerelease = loaded.UpdatePrerelease;
                 s.AboutShown = loaded.AboutShown;
                 if (!string.IsNullOrWhiteSpace(loaded.LastPickFolder))
                     s.LastPickFolder = loaded.LastPickFolder.Trim();

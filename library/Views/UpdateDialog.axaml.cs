@@ -16,11 +16,14 @@ public partial class UpdateDialog : Window
     {
         _info = info;
         AvaloniaXamlLoader.Load(this);
+        string relName = string.IsNullOrWhiteSpace(info.Name) ? info.Tag : info.Name;
+        if (!string.IsNullOrEmpty(info.Tag) &&
+            !relName.Contains(info.Tag, StringComparison.OrdinalIgnoreCase))
+            relName = $"{relName} ({info.Tag})";
         this.FindControl<TextBlock>("VersionText").Text =
-            $"{info.Name}  (you have {UpdateService.AppVersion})";
-        string[] lines = (info.Body ?? "").Split('\n');
-        this.FindControl<TextBox>("NotesBox").Text =
-            string.Join('\n', lines.Length > 12 ? lines[..12] : lines);
+            $"{relName}  (you have {UpdateService.AppVersion})";
+        string notes = string.IsNullOrWhiteSpace(info.Body) ? "No release notes." : info.Body;
+        this.FindControl<TextBox>("NotesBox").Text = notes;
         this.FindControl<Button>("LaterButton").Click += (_, _) => Close();
         this.FindControl<Button>("InstallButton").Click += async (_, _) => await DownloadAndInstallAsync();
     }
