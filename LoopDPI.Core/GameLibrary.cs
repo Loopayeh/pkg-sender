@@ -678,9 +678,13 @@ public static class PythonHeader
     {
         try
         {
-            string? bridge = FindBridge();
+            // Check Python first so the embedded bridge script is only
+            // extracted (on demand) when it can actually be used.
             string? python = FindPython();
-            if (bridge == null || python == null)
+            if (python == null)
+                return null;
+            string? bridge = FindBridge();
+            if (bridge == null)
                 return null;
             string? iconTmp = null;
             try { iconTmp = Path.Combine(Path.GetTempPath(), "pkghdr_" + Guid.NewGuid().ToString("N") + ".png"); }
@@ -798,16 +802,11 @@ public static class PythonHeader
     {
         if (_bridge != null)
             return _bridge;
-        var cands = new List<string>();
-        try { cands.Add(Path.Combine(AppContext.BaseDirectory, "pkg_header.py")); } catch { }
-        try { cands.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PkgSender", "pkg_header.py")); } catch { }
-        if (OperatingSystem.IsWindows())
-            cands.Add(@"D:\OpenCode\pkg-sender\library\pkg_header.py");
-        foreach (var c in cands)
-        {
-            try { if (File.Exists(c)) { _bridge = c; return c; } } catch { }
-        }
-        return null;
+        // Shipped builds carry no loose .py files: pkg_header.py and
+        // pkgviewer.py live as obfuscated EmbeddedResources and are
+        // extracted to a per-user cache dir only on first use.
+        _bridge = BridgeAssets.EnsureExtracted();
+        return _bridge;
     }
 
     private static string? FindPython()

@@ -144,14 +144,14 @@ public class UpdateServiceLinuxUpdateTests : IDisposable
         string bin = Path.Combine(stage, "PkgSender");
         File.WriteAllText(bin, "#!/bin/sh\necho fake\n");
         File.WriteAllBytes(Path.Combine(stage, "pkg-receiver.elf"), new byte[] { 1, 2, 3 });
-        File.WriteAllBytes(Path.Combine(stage, "pkg_header.py"), new byte[] { 4 });
+        File.WriteAllBytes(Path.Combine(stage, "README-linux.txt"), new byte[] { 4 });
         File.SetUnixFileMode(bin,
             UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
             UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
             UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
 
         string tar = Path.Combine(_dir, "PkgSender-1.2.8-linux-x64.tar.gz");
-        RunTar($"-czf \"{tar}\" -C \"{stage}\" PkgSender pkg-receiver.elf pkg_header.py");
+        RunTar($"-czf \"{tar}\" -C \"{stage}\" PkgSender pkg-receiver.elf README-linux.txt");
 
         // Same command line the updater uses.
         string outDir = Path.Combine(_dir, "out");

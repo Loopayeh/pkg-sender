@@ -16,7 +16,8 @@ echo "==> PKG Sender $VER linux-x64"
 "$DOTNET" publish library/PkgSender.csproj -c Release -r $RID --self-contained true \
     /p:PublishSingleFile=true /p:IncludeNativeLibrariesForSelfExtract=true -o dist
 cp payload/pkg-receiver.elf dist/
-cp library/pkg_header.py dist/
+# pkgviewer.py + pkg_header.py are embedded (obfuscated) inside PkgSender;
+# no loose .py sources belong in the release artifacts.
 chmod +x dist/PkgSender dist/pkg-receiver.elf
 
 ART="PkgSender-$VER-linux-x64"
@@ -24,7 +25,7 @@ mkdir -p dist
 
 # 2) Portable tar.gz (flat layout: the in-app updater extracts PkgSender
 #    from the archive root and swaps it in place).
-tar -czf "dist/$ART.tar.gz" -C dist PkgSender pkg-receiver.elf pkg_header.py \
+tar -czf "dist/$ART.tar.gz" -C dist PkgSender pkg-receiver.elf \
     -C "$REPO/packaging" README-linux.txt
 
 # 3) AppImage.
@@ -32,7 +33,7 @@ DEB=$(mktemp -d)
 trap 'rm -rf "$DEB"' EXIT
 APPDIR="$DEB/AppDir"
 mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/icons/hicolor/1024x1024/apps"
-cp dist/PkgSender dist/pkg-receiver.elf dist/pkg_header.py "$APPDIR/usr/bin/"
+cp dist/PkgSender dist/pkg-receiver.elf "$APPDIR/usr/bin/"
 ln -s usr/bin/PkgSender "$APPDIR/AppRun"
 cp packaging/pkg-sender.desktop "$APPDIR/"
 cp library/Assets/logo.png "$APPDIR/usr/share/icons/hicolor/1024x1024/apps/pkg-sender.png"

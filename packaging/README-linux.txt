@@ -20,6 +20,8 @@ Firewall:
 Optional Python bridge (folder/fpkg header parsing):
   pip install mkpfs
   The app uses python3 automatically when mkpfs is importable.
+  The bridge scripts are embedded in the PkgSender binary and extracted on
+  demand to ~/.cache/pkg-sender/bridge/ - there are no loose .py files here.
 
 Self-update:
   In-app updates replace this binary in place (the old one is kept as

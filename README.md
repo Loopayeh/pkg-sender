@@ -280,7 +280,7 @@ If you enjoy what I build and want to support my work, you can donate — every 
 - **○ No network (gray)** — this PC has no active LAN/Wi-Fi.
 - **Push goes through but download never starts** — allow inbound TCP port 9898: on Windows in Windows Firewall (the installer adds this rule plus UDP 12801 for beacons); on Linux, e.g. `sudo ufw allow 9898/tcp` or `sudo firewall-cmd --permanent --add-port=9898/tcp`.
 - **Console IP keeps changing (DHCP)** — just press **Send receiver**: it scans the LAN, switches to the console's new address and starts the receiver. Reopening the app also auto-detects a running receiver and offers the new address.
-- **Image cards without covers** — the header bridge needs `pkgviewer.py` next to the installed app (ships since 1.2.5) plus a Python with `mkpfs`; rescan after installing.
+- **Image cards without covers** — the header bridge is embedded in the app (no loose `pkgviewer.py` next to the exe) and needs a system Python with `mkpfs` (`pip install mkpfs`); the scripts are extracted to the per-user cache on demand. Rescan after installing Python/mkpfs.
 
 ## Build from source
 
@@ -290,7 +290,7 @@ Needs .NET 8 SDK (+ Inno Setup 6 for the installer):
 Build-Release.bat
 ```
 
-This publishes a self-contained single-file build to `dist\`, copies in `pkg-receiver.elf` + `pkgviewer.py`, and, if `iscc` is available, produces `PkgSender-Setup-X.Y.Z.exe`. The PS5 receiver rebuilds with the ps5-payload-sdk toolchain:
+This publishes a self-contained single-file build to `dist\`, copies in `pkg-receiver.elf` (the Python header bridge is embedded inside the exe — no `.py` files are copied), and, if `iscc` is available, produces `PkgSender-Setup-X.Y.Z.exe`. The PS5 receiver rebuilds with the ps5-payload-sdk toolchain:
 
 ```sh
 cd payload && make PS5_PAYLOAD_SDK=/path/to/ps5-payload-sdk
@@ -304,7 +304,7 @@ On Linux the tar.gz and AppImage artifacts build with .NET 8 SDK only (`DOTNET=/
 
 This publishes linux-x64 to `dist/` and produces `PkgSender-X.Y.Z-linux-x64.tar.gz` and `.AppImage` there (the AppImage step downloads `appimagetool` when it is not installed). The `.deb` is built separately by the `Linux .deb` CI workflow.
 
-Automated tests (updater version/asset/network logic and the Linux tar.gz self-update contract) run with:
+Automated tests (updater version/asset/network logic, update-repo override normalization, embedded bridge resource decoding/extraction and the Linux tar.gz self-update contract) run with:
 
 ```sh
 dotnet test tests/coretests/CoreTests.csproj
@@ -315,3 +315,37 @@ dotnet test tests/coretests/CoreTests.csproj
 The app checks GitHub releases for a `PkgSender-Setup-*.exe` asset newer than its own version. **Download + Install** fetches it to a temp dir, launches it silent, and exits so Setup can overwrite the running app.
 
 On Linux it looks for the `PkgSender-*-linux-x64.tar.gz` asset instead: a portable (tar.gz) install is swapped in place — the new binary lands next to the old one (kept as `PkgSender.old`, removed on next start) and the app restarts itself. The official `.deb` and AppImage installs skip the in-place swap and ask for the usual package/update path.
+
+## Semi-closed source / closed-source release
+
+The application source repository (`Loopayeh/pkg-sender`) is meant to stay private. Public users receive compiled release artifacts only — publish them from a separate **release-only** repository (for example `Loopayeh/pkg-sender-releases`) that contains no source code, only GitHub Releases with the built assets.
+
+What ships in a release and what is protected:
+
+- **No loose Python bridge source.** `pkg_header.py` and `pkgviewer.py` are gzip-compressed and XOR-masked with a split key, then embedded as resources in `LoopDPI.Core` (inside the single-file `PkgSender.exe`). They are not present next to the installed exe; the installer also deletes legacy loose `pkgviewer.py` / `pkg_header.py` on upgrade and excludes `*.py` / `*.pyc`. On first use they are extracted on demand to a per-user cache directory (`%LOCALAPPDATA%\PKG Sender\bridge\<id>` on Windows, `~/.cache/pkg-sender/bridge/<id>` on Linux), and only when a system Python with `mkpfs` is actually available.
+- **No debug symbols or PDBs** in Release builds (`DebugType=none`, `DebugSymbols=false`), and single-file assemblies are compressed (`EnableCompressionInSingleFile=true`).
+- **Release builds carry only binaries**: `PkgSender.exe` (single file) plus the binary `pkg-receiver.elf` payload (and `README-linux.txt` in the Linux tarball).
+
+Regenerate the embedded bridge after changing `library/pkg_header.py` or updating `pkgviewer.py` from the pkg-viewer repo:
+
+```sh
+python tools/pack_bridge.py --pkgviewer /path/to/pkg-viewer/pkgviewer.py
+python tools/pack_bridge.py --check
+```
+
+Honest limits — this is obfuscation, not DRM:
+
+- .NET assemblies (including the embedded resources and the split key) can still be decompiled or unpacked by a determined person; the XOR + gzip layer only stops casual reading/copying of the scripts from the install folder.
+- Once the Python bridge runs, the scripts exist as readable files in the per-user cache directory for that user (and for anything running as that user). The cache is per-user, not a sandbox.
+- The bridge needs a separately installed system Python with `mkpfs`; without it the app falls back to its built-in parsers and filename stubs.
+- Update downloads are fetched from GitHub Releases over HTTPS; there is no code-signing or cryptographic release verification step here.
+
+### Updating from a release-only repository
+
+Self-update checks the repository resolved in this order:
+
+1. `PKGSENDER_UPDATE_REPO` environment variable
+2. `"UpdateRepo"` in `settings.json` (`%APPDATA%\LoopDPI-Sender\settings.json` on Windows, `~/.config/LoopDPI-Sender/settings.json` on Linux; the file uses PascalCase keys)
+3. default `Loopayeh/pkg-sender`
+
+Accepted forms are `owner/repo`, `owner/repo.git` or a full GitHub URL (`https://github.com/owner/repo`); invalid values are ignored and fall through to the next source. Before publishing public builds from a release-only repo, point the default (`UpdateService.UpdateRepo`) at that repo so installed clients find updates there, or ship the setting / environment variable. Behavior is unchanged when nothing is set. `PKGSENDER_UPDATE_API` still overrides the releases API URL (used by tests).

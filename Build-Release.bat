@@ -11,7 +11,8 @@ if errorlevel 1 (
   exit /b 1
 )
 copy /y payload\pkg-receiver.elf dist\pkg-receiver.elf >nul
-copy /y D:\OpenCode\pkg-viewer\pkgviewer.py dist\pkgviewer.py >nul
+rem pkgviewer.py + pkg_header.py are embedded (obfuscated) inside PkgSender.exe
+rem since the semi-closed hardening - do not copy loose .py sources into dist.
 echo.
 echo Published: dist\PkgSender.exe
 set ISCC=iscc

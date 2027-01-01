@@ -34,15 +34,14 @@ jobs:
           echo "VER=$VER" >> "$GITHUB_ENV"
           chmod +x publish/PkgSender
           cp payload/pkg-receiver.elf publish/
-          cp library/pkg_header.py publish/
-          tar -czf "PkgSender-${VER}-linux-x64.tar.gz" -C publish PkgSender pkg-receiver.elf pkg_header.py \
+          tar -czf "PkgSender-${VER}-linux-x64.tar.gz" -C publish PkgSender pkg-receiver.elf \
               -C "$GITHUB_WORKSPACE/packaging" README-linux.txt
 
       - name: Build AppImage
         run: |
           VER=${VER:-1.2.9}
           mkdir -p AppDir/usr/bin AppDir/usr/share/icons/hicolor/1024x1024/apps
-          cp publish/PkgSender publish/pkg-receiver.elf publish/pkg_header.py AppDir/usr/bin/
+          cp publish/PkgSender publish/pkg-receiver.elf AppDir/usr/bin/
           ln -s usr/bin/PkgSender AppDir/AppRun
           cp packaging/pkg-sender.desktop AppDir/
           cp library/Assets/logo.png AppDir/usr/share/icons/hicolor/1024x1024/apps/pkg-sender.png

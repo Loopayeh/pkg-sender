@@ -9,6 +9,15 @@
     <ApplicationIcon>Assets\logo.ico</ApplicationIcon>
     <Version>1.3.6</Version>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <!-- Release builds ship without debug symbols / PDBs. -->
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(PublishSingleFile)' == 'true'">
+    <!-- Compress bundled assemblies inside the self-contained single-file exe. -->
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="11.3.8" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.8" />
@@ -20,7 +29,8 @@
     <ProjectReference Include="..\LoopDPI.Core\LoopDPI.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="pkg_header.py" CopyToOutputDirectory="PreserveNewest" />
+    <!-- pkg_header.py is no longer copied loose: the bridge is embedded as a
+         protected resource in LoopDPI.Core (see BridgeAssets.cs / tools/pack_bridge.py). -->
     <AvaloniaResource Include="Assets\**" />
   </ItemGroup>
 </Project>

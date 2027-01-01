@@ -17,7 +17,15 @@ WizardStyle=modern
 SetupIconFile=library\Assets\logo.ico
 
 [Files]
-Source: "dist\PkgSender-{#AppVer}-Folder\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
+; Excludes guard against any loose Python source sneaking into the installer:
+; the header bridge is embedded (gzip+XOR) inside PkgSender.exe.
+Source: "dist\PkgSender-{#AppVer}-Folder\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs; Excludes: "*.py,*.pyc"
+
+[InstallDelete]
+; Legacy releases shipped loose pkgviewer.py / pkg_header.py next to the exe.
+Type: files; Name: "{app}\pkgviewer.py"
+Type: files; Name: "{app}\pkg_header.py"
+Type: filesandordirs; Name: "{app}\__pycache__"
 
 [Icons]
 Name: "{group}\PKG Sender"; Filename: "{app}\PkgSender.exe"

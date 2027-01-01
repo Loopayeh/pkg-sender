@@ -13,6 +13,8 @@ public sealed class AppSettings
     public bool UpdateCheck { get; set; } = true;
     public bool UpdatePrerelease { get; set; } = false;
     public bool AboutShown { get; set; } = false;
+    /// <summary>Optional release-repository override "owner/repo" for self-update (env PKGSENDER_UPDATE_REPO wins).</summary>
+    public string UpdateRepo { get; set; } = "";
     /// <summary>Last folder-picker location (parent of the last pick) — the picker reopens there.</summary>
     public string LastPickFolder { get; set; } = "";
 
@@ -50,6 +52,8 @@ public sealed class AppSettings
                 s.UpdateCheck = loaded.UpdateCheck;
                 s.UpdatePrerelease = loaded.UpdatePrerelease;
                 s.AboutShown = loaded.AboutShown;
+                if (!string.IsNullOrWhiteSpace(loaded.UpdateRepo))
+                    s.UpdateRepo = loaded.UpdateRepo.Trim();
                 if (!string.IsNullOrWhiteSpace(loaded.LastPickFolder))
                     s.LastPickFolder = loaded.LastPickFolder.Trim();
                 return s;
