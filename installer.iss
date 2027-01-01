@@ -17,14 +17,19 @@ WizardStyle=modern
 SetupIconFile=library\Assets\logo.ico
 
 [Files]
-; Excludes guard against any loose Python source sneaking into the installer:
-; the header bridge is embedded (gzip+XOR) inside PkgSender.exe.
-Source: "dist\PkgSender-{#AppVer}-Folder\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs; Excludes: "*.py,*.pyc"
+; Excludes guard against any loose Python source hiding in the staging folder:
+; the header bridge is embedded (gzip+XOR) inside PkgSender.exe, and release
+; builds ship no PDBs.
+Source: "dist\PkgSender-{#AppVer}-Folder\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs; Excludes: "*.py,*.pyc,*.pdb"
 
 [InstallDelete]
-; Legacy releases shipped loose pkgviewer.py / pkg_header.py next to the exe.
+; Legacy releases shipped loose pkgviewer.py / pkg_header.py next to the exe
+; and PDB symbols; remove all of them on upgrade.
 Type: files; Name: "{app}\pkgviewer.py"
 Type: files; Name: "{app}\pkg_header.py"
+Type: files; Name: "{app}\*.py"
+Type: files; Name: "{app}\*.pyc"
+Type: files; Name: "{app}\*.pdb"
 Type: filesandordirs; Name: "{app}\__pycache__"
 
 [Icons]
