@@ -5,6 +5,11 @@
     <LangVersion>latest</LangVersion>
     <RootNamespace>LoopDPI.Core</RootNamespace>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <!-- Release builds ship without debug symbols / PDBs. -->
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="11.3.8" />
   </ItemGroup>
@@ -12,5 +17,8 @@
     <EmbeddedResource Include="ps4_dpi_payload.bin" />
     <!-- PS5 receiver shipped inside the app so "Send receiver" works with no loose file. -->
     <EmbeddedResource Include="..\payload\pkg-receiver.elf" LogicalName="PkgSender.pkg-receiver.elf" Condition="Exists('..\payload\pkg-receiver.elf')" />
+    <!-- Python header bridge (pkg_header.py + pkgviewer.py), gzip+XOR packed by tools/pack_bridge.py. -->
+    <EmbeddedResource Include="Resources\bridge\pkg_header.bin" LogicalName="LoopDPI.Core.Bridge.pkg_header" />
+    <EmbeddedResource Include="Resources\bridge\pkgviewer.bin" LogicalName="LoopDPI.Core.Bridge.pkgviewer" />
   </ItemGroup>
 </Project>

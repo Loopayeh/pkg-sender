@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 namespace LoopDPI.Core;
@@ -19,6 +20,61 @@ public static class UpdateService
 {
     public const string AppVersion = "v1.3.6";
     public const string UpdateRepo = "Loopayeh/pkg-sender";
+    public const string UpdateRepoEnv = "PKGSENDER_UPDATE_REPO";
+    private static readonly Regex RepoPattern = new(
+        @"^[A-Za-z0-9](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?/[A-Za-z0-9_.-]+$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// Normalize an update repository override to "owner/repo".
+    /// Accepts "owner/repo", "owner/repo.git" or a full
+    /// https://github.com/owner/repo URL. Returns "" for empty/invalid input.
+    /// Mirrors PayloadSync updater.normalize_update_repo.
+    /// </summary>
+    public static string NormalizeUpdateRepo(string? value)
+    {
+        string text = (value ?? "").Trim();
+        if (text.Length == 0) return "";
+        text = Regex.Replace(text, @"^https?://(?:www\.)?github\.com/", "",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        text = text.Trim().Trim('/');
+        if (text.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
+            text = text[..^4];
+        text = text.Trim('/');
+        if (!RepoPattern.IsMatch(text)) return "";
+        int slash = text.IndexOf('/');
+        string name = text[(slash + 1)..];
+        if (name == "." || name == "..") return "";
+        return text;
+    }
+
+    /// <summary>
+    /// Resolve the release repository used by the self-update check.
+    /// Priority: PKGSENDER_UPDATE_REPO environment variable > "UpdateRepo"
+    /// setting in settings.json > defaultRepo. Invalid overrides are ignored
+    /// so a typo never breaks updates.
+    /// </summary>
+    public static string ResolveUpdateRepo(string defaultRepo, string? setting = null, string? envValue = null)
+    {
+        string baseline = NormalizeUpdateRepo(defaultRepo);
+        if (baseline.Length == 0)
+            baseline = (defaultRepo ?? "").Trim();
+        string fromEnv = NormalizeUpdateRepo(envValue);
+        if (fromEnv.Length > 0) return fromEnv;
+        string fromSetting = NormalizeUpdateRepo(setting);
+        if (fromSetting.Length > 0) return fromSetting;
+        return baseline;
+    }
+
+    /// <summary>Effective update repo: env > settings.json UpdateRepo > default.</summary>
+    public static string CurrentUpdateRepo()
+    {
+        string? env = null;
+        try { env = Environment.GetEnvironmentVariable(UpdateRepoEnv); } catch { }
+        string? setting = null;
+        try { setting = AppSettings.Load().UpdateRepo; } catch { }
+        return ResolveUpdateRepo(UpdateRepo, setting, env);
+    }
 
     /// <summary>How this build is packaged; only TarGz self-updates on Linux.</summary>
     public enum LinuxFlavor { None, TarGz, Deb, AppImage }
@@ -66,14 +122,16 @@ public static class UpdateService
 
     public static async Task<Release?> FetchLatestAsync(string? repo = null)
     {
-        repo ??= Environment.GetEnvironmentVariable("PKGSENDER_UPDATE_REPO") ?? UpdateRepo;
+        string resolved = NormalizeUpdateRepo(repo);
+        if (resolved.Length == 0)
+            resolved = CurrentUpdateRepo();
         string api = Environment.GetEnvironmentVariable("PKGSENDER_UPDATE_API")
-            ?? $"https://api.github.com/repos/{repo}/releases/latest";
+            ?? $"https://api.github.com/repos/{resolved}/releases/latest";
         try
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
             http.DefaultRequestHeaders.Add("Accept", "application/vnd.github+json");
-            http.DefaultRequestHeaders.Add("User-Agent", repo + " updater");
+            http.DefaultRequestHeaders.Add("User-Agent", resolved + " updater");
             http.DefaultRequestHeaders.Add("X-GitHub-Api-Version", "2022-11-28");
             using var resp = await http.GetAsync(api);
             if (!resp.IsSuccessStatusCode) return null;
