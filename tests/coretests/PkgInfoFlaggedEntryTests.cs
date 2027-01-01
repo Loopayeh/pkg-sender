@@ -185,16 +185,21 @@ public class PkgInfoFlaggedEntryTests
             new CntEntry(0x1200, "icon0.png", iconFlags, FakePng()));
 
     private static byte[] Ps5Cnt(uint jsonFlags = 0, uint iconFlags = 0, uint nameFlags = 0,
-        uint contentFlags = 0, bool originVersion = false)
+        uint contentFlags = 0, bool originVersion = false, uint contentType = 0,
+        string contentId = "UP0006-PPSA01352_00-FIFA23PS5GAME00", string titleId = "PPSA01352",
+        string title = "FIFA 23")
     {
         string origin = originVersion ? ",\"originContentVersion\":\"01.000.000\"" : "";
-        string json = "{\"titleId\":\"PPSA01352\",\"contentId\":\"UP0006-PPSA01352_00-FIFA23PS5GAME00\"," +
+        string json = "{\"titleId\":\"" + titleId + "\",\"contentId\":\"" + contentId + "\"," +
                       "\"contentVersion\":\"01.000.001\"" + origin + "," +
                       "\"localizedParameters\":{\"defaultLanguage\":\"en-US\"," +
-                      "\"en-US\":{\"titleName\":\"FIFA 23\"}}}";
-        return BuildCnt("UP0006-PPSA01352_00-FIFA23PS5GAME00", nameFlags, contentFlags,
+                      "\"en-US\":{\"titleName\":\"" + title + "\"}}}";
+        byte[] cnt = BuildCnt(contentId, nameFlags, contentFlags,
             new CntEntry(0x2000, "param.json", jsonFlags, Encoding.UTF8.GetBytes(json)),
             new CntEntry(0x1200, "icon0.png", iconFlags, FakePng()));
+        if (contentType != 0)
+            W32BE(cnt, 0x74, contentType);
+        return cnt;
     }
 
     // ---------------- PS4 ----------------
@@ -259,6 +264,44 @@ public class PkgInfoFlaggedEntryTests
         Assert.NotNull(info.IconData);
         Assert.Equal("", info.ContentType); // no patch markers -> not an update
         Assert.DoesNotContain("Update", info.Description);
+    }
+
+    [Fact]
+    public void Ps5FihAddonContentType0x21_ClassifiedAsDlc()
+    {
+        // License-only PS5 DLC: param.json has no category and the title has
+        // no "DLC" keyword; the CNT header content type (0x21) is the signal.
+        byte[] cnt = Ps5Cnt(contentType: 0x21,
+            contentId: "UP0700-PPSA10595_00-TK800COSCLASSICT", titleId: "PPSA10595",
+            title: "Avatar Costume: Classic TEKKEN T-Shirt Set");
+        using var ms = new MemoryStream(WrapInHeader("FIH", 0x58, cnt));
+        var info = PkgReader.Read(ms);
+        Assert.NotNull(info);
+        Assert.True(info!.IsDlc);
+        Assert.Equal("ac", info.ContentType);
+        Assert.DoesNotContain("Update", info.Description);
+    }
+
+    [Fact]
+    public void Ps5FihGameContentType0x20_StaysGame()
+    {
+        byte[] cnt = Ps5Cnt(contentType: 0x20, title: "Avatar Costume: Classic TEKKEN T-Shirt Set");
+        using var ms = new MemoryStream(WrapInHeader("FIH", 0x58, cnt));
+        var info = PkgReader.Read(ms);
+        Assert.NotNull(info);
+        Assert.False(info!.IsDlc);
+        Assert.Equal("", info.ContentType);
+    }
+
+    [Fact]
+    public void Ps5FihPatchFlagWithAddonType_StaysPatch()
+    {
+        byte[] cnt = Ps5Cnt(contentType: 0x21, contentFlags: 0x40000000);
+        using var ms = new MemoryStream(WrapInHeader("FIH", 0x58, cnt));
+        var info = PkgReader.Read(ms);
+        Assert.NotNull(info);
+        Assert.Equal("gp", info!.ContentType);
+        Assert.False(info.IsDlc);
     }
 
     // ---------------- PS5 (LIH backport) ----------------
