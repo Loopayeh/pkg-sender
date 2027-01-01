@@ -230,31 +230,10 @@
                       <Grid>
                         <Image RenderOptions.BitmapInterpolationMode="HighQuality" Source="{Binding Cover}" IsVisible="{Binding HasCover}" Stretch="UniformToFill"
                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        <Grid IsVisible="{Binding NoCover}" ClipToBounds="True">
-                          <Grid.Background>
-                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-                              <GradientStop Color="#232327" Offset="0"/>
-                              <GradientStop Color="#17171A" Offset="0.55"/>
-                              <GradientStop Color="#0F0F12" Offset="1"/>
-                            </LinearGradientBrush>
-                          </Grid.Background>
-                          <Ellipse Width="170" Height="170" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
-                            <Ellipse.Fill>
-                              <RadialGradientBrush>
-                                <GradientStop Color="#1FFFFFFF" Offset="0"/>
-                                <GradientStop Color="#0BFFFFFF" Offset="0.55"/>
-                                <GradientStop Color="#00FFFFFF" Offset="1"/>
-                              </RadialGradientBrush>
-                            </Ellipse.Fill>
-                          </Ellipse>
-                          <Border Margin="7" CornerRadius="10" BorderBrush="#12FFFFFF" BorderThickness="1" Background="#05FFFFFF"/>
-                          <Border Width="72" Height="72" CornerRadius="22" Background="#0CFFFFFF" BorderBrush="#1AFFFFFF"
-                                  BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                  BoxShadow="0 10 24 0 #38000000">
-                            <Image RenderOptions.BitmapInterpolationMode="HighQuality"
-                                   Source="/Assets/loopayeh-l-mark-white.png" Width="46" Height="46"
-                                   Opacity="0.82" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                          </Border>
+                        <Grid IsVisible="{Binding NoCover}" ClipToBounds="True" Background="#26262B">
+                          <Image RenderOptions.BitmapInterpolationMode="HighQuality"
+                                 Source="/Assets/loopayeh-l-mark-matte.png" Stretch="Uniform"
+                                 HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
                         </Grid>
                       </Grid>
                     </Border>
@@ -318,8 +297,8 @@
                                    IsVisible="{Binding HasCover}" Stretch="UniformToFill"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             <Image RenderOptions.BitmapInterpolationMode="HighQuality"
-                                   Source="/Assets/loopayeh-l-mark-white.png" Width="24" Height="24"
-                                   Opacity="0.42" Stretch="Uniform" IsVisible="{Binding NoCover}"
+                                   Source="/Assets/loopayeh-l-mark-matte.png" Width="28" Height="28"
+                                   Stretch="Uniform" IsVisible="{Binding NoCover}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                           </Grid>
                         </Border>
@@ -373,8 +352,8 @@
                         <Image RenderOptions.BitmapInterpolationMode="HighQuality" Source="{Binding Game.Cover}" IsVisible="{Binding Game.HasCover}"
                                Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         <Image RenderOptions.BitmapInterpolationMode="HighQuality"
-                               Source="/Assets/loopayeh-l-mark-white.png" Width="22" Height="22"
-                               Opacity="0.42" Stretch="Uniform" IsVisible="{Binding Game.NoCover}"
+                               Source="/Assets/loopayeh-l-mark-matte.png" Width="26" Height="26"
+                               Stretch="Uniform" IsVisible="{Binding Game.NoCover}"
                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
                       </Grid>
                     </Border>
