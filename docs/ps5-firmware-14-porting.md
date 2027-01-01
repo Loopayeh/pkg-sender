@@ -6,7 +6,7 @@ commits that made firmware 10+/12/14.x installs work.
 
 Last updated: 2026-12-30
 Current receiver build tag: `20261227-05`
-Current PKG Sender version: `v1.3.6` (pre-release)
+Current PKG Sender version: `v1.3.7` (pre-release)
 
 ---
 

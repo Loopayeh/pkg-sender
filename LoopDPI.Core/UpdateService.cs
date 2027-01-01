@@ -18,7 +18,7 @@ namespace LoopDPI.Core;
 /// </summary>
 public static class UpdateService
 {
-    public const string AppVersion = "v1.3.6";
+    public const string AppVersion = "v1.3.7";
     public const string UpdateRepo = "Loopayeh/pkg-sender";
     public const string UpdateRepoEnv = "PKGSENDER_UPDATE_REPO";
     private static readonly Regex RepoPattern = new(
