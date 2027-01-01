@@ -520,17 +520,14 @@ public partial class LibraryView : UserControl
         _ = LiveProbeAsync();
     }
 
-    /// <summary>One primary action at a time: blue "Send receiver" while disconnected, quiet once connected.</summary>
+    /// <summary>"Send receiver" stays the white primary action in every state:
+    /// a dark ghost button looked disabled and hid the action from new users.</summary>
     private void StyleReceiverButton(bool connected)
     {
         var b = this.FindControl<Button>("BtnSendElf");
         if (b == null)
             return;
-        bool ghost = b.Classes.Contains("ghost");
-        if (connected && !ghost)
-            b.Classes.Add("ghost");
-        else if (!connected && ghost)
-            b.Classes.Remove("ghost");
+        b.Classes.Remove("ghost");
     }
 
     /// <summary>Live status dot: green connected, red not connected, gray no network.</summary>
