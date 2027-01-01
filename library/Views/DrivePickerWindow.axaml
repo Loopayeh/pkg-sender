@@ -12,11 +12,11 @@
         <TextBlock Text="Select drives to scan" FontSize="17" FontWeight="Bold" Foreground="#F4F4F5"/>
         <TextBlock Text="Tick the drives to search for games, then press Scan." FontSize="11.5" Foreground="#A1A1AA"/>
       </StackPanel>
-      <Border Grid.Row="1" Background="#131316" BorderBrush="#17FFFFFF" BorderThickness="1" CornerRadius="12" Padding="6">
+      <Border Grid.Row="1" Background="#19191C" BorderBrush="#10FFFFFF" BorderThickness="1" CornerRadius="12" Padding="5">
         <ListBox Name="DriveList" ItemsSource="{Binding Drives}" Background="Transparent" BorderThickness="0">
           <ListBox.ItemTemplate>
             <DataTemplate>
-              <Border Background="#28282C" BorderBrush="#14FFFFFF" BorderThickness="1" CornerRadius="10" Padding="8,7" Margin="3">
+              <Border Background="#242428" BorderBrush="#12FFFFFF" BorderThickness="1" CornerRadius="10" Padding="9,7" Margin="2">
                 <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" IsEnabled="{Binding IsReady}">
                   <StackPanel Spacing="1" Margin="6,0,0,0">
                     <TextBlock Text="{Binding Label}" FontWeight="SemiBold" FontSize="12.5" Foreground="#F4F4F5"/>
