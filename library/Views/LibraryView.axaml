@@ -230,14 +230,42 @@
                       <Grid>
                         <Image RenderOptions.BitmapInterpolationMode="HighQuality" Source="{Binding Cover}" IsVisible="{Binding HasCover}" Stretch="UniformToFill"
                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        <TextBlock Text="🎮" IsVisible="{Binding NoCover}" FontSize="36" Opacity="0.28"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Grid IsVisible="{Binding NoCover}" ClipToBounds="True">
+                          <Grid.Background>
+                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                              <GradientStop Color="#232327" Offset="0"/>
+                              <GradientStop Color="#17171A" Offset="0.55"/>
+                              <GradientStop Color="#0F0F12" Offset="1"/>
+                            </LinearGradientBrush>
+                          </Grid.Background>
+                          <Ellipse Width="170" Height="170" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                            <Ellipse.Fill>
+                              <RadialGradientBrush>
+                                <GradientStop Color="#1FFFFFFF" Offset="0"/>
+                                <GradientStop Color="#0BFFFFFF" Offset="0.55"/>
+                                <GradientStop Color="#00FFFFFF" Offset="1"/>
+                              </RadialGradientBrush>
+                            </Ellipse.Fill>
+                          </Ellipse>
+                          <Border Margin="7" CornerRadius="10" BorderBrush="#12FFFFFF" BorderThickness="1" Background="#05FFFFFF"/>
+                          <Border Width="72" Height="72" CornerRadius="22" Background="#0CFFFFFF" BorderBrush="#1AFFFFFF"
+                                  BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                  BoxShadow="0 10 24 0 #38000000">
+                            <Image RenderOptions.BitmapInterpolationMode="HighQuality"
+                                   Source="/Assets/loopayeh-l-mark-white.png" Width="46" Height="46"
+                                   Opacity="0.82" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          </Border>
+                        </Grid>
                       </Grid>
                     </Border>
                     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12.5" Foreground="#F4F4F5"
                                TextTrimming="CharacterEllipsis" MaxLines="1" ToolTip.Tip="{Binding Title}"/>
-                    <TextBlock Text="{Binding Meta}" FontSize="10.5" Foreground="#A1A1AA"
-                               TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Text="{Binding Meta}" FontSize="10.5" Foreground="#A1A1AA"
+                                 TextTrimming="CharacterEllipsis" MaxLines="1" VerticalAlignment="Center"/>
+                      <TextBlock Grid.Column="1" Text="{Binding SizeText}" FontSize="10" Foreground="#71717A"
+                                 VerticalAlignment="Center" Margin="6,0,0,0"/>
+                    </Grid>
                     <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding ShowFamilyLinks}" Margin="0,0,0,1">
                       <Button Name="CardUpdatesBtn" Content="{Binding UpdateLinkLabel}" IsVisible="{Binding HasUpdates}"
                               Classes="ghost small" Padding="7,2" MinHeight="22" FontSize="9.5"
@@ -246,33 +274,29 @@
                               Classes="ghost small" Padding="7,2" MinHeight="22" FontSize="9.5"
                               ToolTip.Tip="Open this game's DLC folder"/>
                     </StackPanel>
-                    <Grid ColumnDefinitions="*,Auto" Margin="0,1,0,0">
-                      <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                        <Border Background="#F4F4F5" CornerRadius="6" Padding="6,2" IsVisible="{Binding IsPs5}">
-                          <TextBlock Text="PS5" FontSize="9.5" FontWeight="Bold" Foreground="#18181B"/>
-                        </Border>
-                        <Border Background="#6B7280" CornerRadius="6" Padding="6,2" IsVisible="{Binding IsPs4}">
-                          <TextBlock Text="PS4" FontSize="9.5" FontWeight="Bold" Foreground="#FFFFFF"/>
-                        </Border>
-                        <Border Background="#E5B25C" CornerRadius="6" Padding="6,2" IsVisible="{Binding IsPatch}">
-                          <TextBlock Text="UPDATE" FontSize="9.5" FontWeight="Bold" Foreground="#1A1208"/>
-                        </Border>
-                        <Border Background="#D97854" CornerRadius="6" Padding="6,2" IsVisible="{Binding IsDlc}">
-                          <TextBlock Text="DLC" FontSize="9.5" FontWeight="Bold" Foreground="#1A1208"/>
-                        </Border>
-                        <Border Background="{Binding Format, Converter={StaticResource FormatBadge}}" CornerRadius="6"
-                                Padding="6,2" IsVisible="{Binding IsImage}">
-                          <TextBlock Text="{Binding FormatLabel}" FontSize="9.5" FontWeight="Bold" Foreground="#1A1208"/>
-                        </Border>
-                        <Button Name="LinkBtn" Content="{Binding FamilyCount, StringFormat='🔗×{0}'}"
-                                IsVisible="{Binding HasFamily}" ToolTip.Tip="{Binding FamilyTip}"
-                                Padding="7,2" MinHeight="0" FontSize="9.5" FontWeight="Bold"
-                                Background="#2D2D32" Foreground="#E4E4E7" BorderBrush="#3F3F46"
-                                BorderThickness="1" CornerRadius="6"/>
-                      </StackPanel>
-                      <TextBlock Grid.Column="1" Text="{Binding SizeText}" FontSize="10" Foreground="#A1A1AA"
-                                 VerticalAlignment="Center" Margin="4,0,0,0"/>
-                    </Grid>
+                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,-4">
+                      <Border Background="#F4F4F5" CornerRadius="6" Padding="6,2" Margin="0,0,4,4" IsVisible="{Binding IsPs5}">
+                        <TextBlock Text="PS5" FontSize="9.5" FontWeight="Bold" Foreground="#18181B"/>
+                      </Border>
+                      <Border Background="#6B7280" CornerRadius="6" Padding="6,2" Margin="0,0,4,4" IsVisible="{Binding IsPs4}">
+                        <TextBlock Text="PS4" FontSize="9.5" FontWeight="Bold" Foreground="#FFFFFF"/>
+                      </Border>
+                      <Border Background="#E5B25C" CornerRadius="6" Padding="6,2" Margin="0,0,4,4" IsVisible="{Binding IsPatch}">
+                        <TextBlock Text="UPDATE" FontSize="9.5" FontWeight="Bold" Foreground="#1A1208"/>
+                      </Border>
+                      <Border Background="#D97854" CornerRadius="6" Padding="6,2" Margin="0,0,4,4" IsVisible="{Binding IsDlc}">
+                        <TextBlock Text="DLC" FontSize="9.5" FontWeight="Bold" Foreground="#1A1208"/>
+                      </Border>
+                      <Border Background="{Binding Format, Converter={StaticResource FormatBadge}}" CornerRadius="6"
+                              Padding="6,2" Margin="0,0,4,4" IsVisible="{Binding IsImage}">
+                        <TextBlock Text="{Binding FormatLabel}" FontSize="9.5" FontWeight="Bold" Foreground="#1A1208"/>
+                      </Border>
+                      <Button Name="LinkBtn" Content="{Binding FamilyCount, StringFormat='🔗×{0}'}"
+                              IsVisible="{Binding HasFamily}" ToolTip.Tip="{Binding FamilyTip}"
+                              Padding="7,2" MinHeight="0" FontSize="9.5" FontWeight="Bold" Margin="0,0,0,4"
+                              Background="#2D2D32" Foreground="#E4E4E7" BorderBrush="#3F3F46"
+                              BorderThickness="1" CornerRadius="6"/>
+                    </WrapPanel>
                   </StackPanel>
                 </Border>
               </DataTemplate>
@@ -293,8 +317,10 @@
                             <Image RenderOptions.BitmapInterpolationMode="HighQuality" Source="{Binding Cover}"
                                    IsVisible="{Binding HasCover}" Stretch="UniformToFill"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            <TextBlock Text="🎮" IsVisible="{Binding NoCover}" FontSize="22" Opacity="0.3"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <Image RenderOptions.BitmapInterpolationMode="HighQuality"
+                                   Source="/Assets/loopayeh-l-mark-white.png" Width="24" Height="24"
+                                   Opacity="0.42" Stretch="Uniform" IsVisible="{Binding NoCover}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
                           </Grid>
                         </Border>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
@@ -346,8 +372,10 @@
                       <Grid>
                         <Image RenderOptions.BitmapInterpolationMode="HighQuality" Source="{Binding Game.Cover}" IsVisible="{Binding Game.HasCover}"
                                Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        <TextBlock Text="🎮" IsVisible="{Binding Game.NoCover}" FontSize="20" Opacity="0.3"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Image RenderOptions.BitmapInterpolationMode="HighQuality"
+                               Source="/Assets/loopayeh-l-mark-white.png" Width="22" Height="22"
+                               Opacity="0.42" Stretch="Uniform" IsVisible="{Binding Game.NoCover}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
                       </Grid>
                     </Border>
                     <StackPanel Grid.Column="1" Spacing="4">
